@@ -1,25 +1,25 @@
 # Hobbes Goal
 
 Sources:
-- **(code)**: seen in source, config, workflows, or schema under `initial-projects/`.
+- **(code)**: seen in source, config, workflows, or schema under `reference-projects/`.
 - **(inferred)**: taken from names, structure, or in-repo prose (READMEs, guides, `ARCHITECTURE.md`) that the code doesn't confirm.
 - **(decided)**: you decided it in your notes on 2026-12-03.
 - **(proposed)**: my recommendation, unconfirmed. Anything that depends on current facts still needs research. Each one is tracked under Open Questions.
 
 ## Project Context (core)
 
-Hobbes is a new codebase. `initial-projects/` is reference only (decided). Hobbes will be both a GitHub App and a hosted dashboard at hobbes.com (decided). Hazel's toolchain is the canonical Hobbes v1 to port from (decided).
+Hobbes is a new codebase. `reference-projects/` is reference only (decided). Hobbes will be both a GitHub App and a hosted dashboard at hobbes.com (decided). Hazel's toolchain is the canonical Hobbes v1 to port from (decided).
 
-This repo has no code for the new product yet. It holds `PROTOCOL.md`, the `.claude/commands/` build workflow, and four reference projects in `initial-projects/` (code): two systems plus their deployed versions.
+This repo has no code for the new product yet. It holds `PROTOCOL.md`, the `.claude/commands/` build workflow, and four reference projects in `reference-projects/` (code): two systems plus their deployed versions.
 
 **1. Hobbes v1: a web-baseline and agentic-fix system that runs in a client's repo.**
-- `initial-projects/hazel/hobbes` is the canonical version (decided). It runs on the pilot, a Shopify Dawn v13.0.1 fork for one boutique storefront. It has a Python toolchain (`hobbes/tools/`), a `hobbes.toml` config, six stage templates, operator guides, and two GitHub Actions workflows. Ten cycle folders run from 2026-06-25 to 2026-11-24 (code).
-- `initial-projects/hobbes` is an older, markdown-only kit with the same `CLAUDE.md` persona and `hobbes/` context files, but no tools (code). Hazel's version supersedes it (decided).
+- `reference-projects/hazel/hobbes` is the canonical version (decided). It runs on the pilot, a Shopify Dawn v13.0.1 fork for one boutique storefront. It has a Python toolchain (`hobbes/tools/`), a `hobbes.toml` config, six stage templates, operator guides, and two GitHub Actions workflows. Ten cycle folders run from 2026-06-25 to 2026-11-24 (code).
+- `reference-projects/hobbes` is an older, markdown-only kit with the same `CLAUDE.md` persona and `hobbes/` context files, but no tools (code). Hazel's version supersedes it (decided).
 - What it does: it measures a live site's performance, accessibility, best practices, SEO, and security headers against a fixed bar, and catalogs every failing check deterministically. A Claude agent then groups the findings into systems, ranks them by leverage, writes the fix, and opens one PR. After a human publishes and labels the PR, Hobbes re-measures and comments the before/after on it (code: workflows and tools).
 
 **2. UX Swarm: synthetic UX testing with LLM personas.**
-- `initial-projects/ux-swarm` is a CLI published as `ux-swarm` v1.1.2 on PyPI, with an npm wrapper around the Python tool (code: `pyproject.toml`, `npm/`). `swarm <url|image> <task>` sends weighted personas at a target. In browser mode they drive a live Playwright session. In screenshot mode they judge an image with LLM vision. The CLI reports the completion rate, a per-persona breakdown, ranked friction points, and the cost (code).
-- `initial-projects/ux-swarm-private` is the same CLI core plus a hosted product: a Next.js web app, a FastAPI API, a Playwright worker, Supabase, and Stripe token packs (code). Its `src/ux_swarm/` and `tests/` are byte-identical to the public CLI's (code).
+- `reference-projects/ux-swarm` is a CLI published as `ux-swarm` v1.1.2 on PyPI, with an npm wrapper around the Python tool (code: `pyproject.toml`, `npm/`). `swarm <url|image> <task>` sends weighted personas at a target. In browser mode they drive a live Playwright session. In screenshot mode they judge an image with LLM vision. The CLI reports the completion rate, a per-persona breakdown, ranked friction points, and the cost (code).
+- `reference-projects/ux-swarm-private` is the same CLI core plus a hosted product: a Next.js web app, a FastAPI API, a Playwright worker, Supabase, and Stripe token packs (code). Its `src/ux_swarm/` and `tests/` are byte-identical to the public CLI's (code).
 
 **What's broken or missing in the reference code:**
 - Hobbes v1 must be copied into each repo, wired up by hand (two secrets, the Claude GitHub App, an Actions permission toggle, a label, and workflows merged to the default branch), and driven by an operator (code: `guides/SETUP.md`, workflows).
@@ -34,6 +34,7 @@ This repo has no code for the new product yet. It holds `PROTOCOL.md`, the `.cla
 - **No LLM where a deterministic tool can do the job.** Measurement, findings, and the before/after review stay deterministic. LLMs handle only judgment (the plan and the fix) and the UX Swarm persona agents (decided; the reference measure and review stages already use no LLM (code)).
 - **A cycle doesn't compute a before/after.** Only the post-deploy review does (decided; code: `cli.py` docstring, workflows).
 - **Findings don't propose fixes or priorities.** That's the plan stage's job (decided; code: the `02-evaluation.md` header).
+[NOTE: this might not be the best place to put this, but I want to incirporate the novel '@reference-projects/claude-setup' that I use for all my proejcts. I want you to evaluate the '@reference-projects/claude-setup/PROTOCOL.md' and @reference-projects/claude-setup/.claude/commands and the ]
 
 ## User Roles (core)
 
