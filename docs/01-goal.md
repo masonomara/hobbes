@@ -34,16 +34,17 @@ This repo has no code for the new product yet. It holds `PROTOCOL.md`, the `.cla
 - **No LLM where a deterministic tool can do the job.** Measurement, findings, and the before/after review stay deterministic. LLMs handle only judgment (the plan and the fix) and the UX Swarm persona agents (decided; the reference measure and review stages already use no LLM (code)).
 - **A cycle doesn't compute a before/after.** Only the post-deploy review does (decided; code: `cli.py` docstring, workflows).
 - **Findings don't propose fixes or priorities.** That's the plan stage's job (decided; code: the `02-evaluation.md` header).
-[NOTE: this might not be the best place to put this, but I want to incirporate the novel '@reference-projects/claude-setup' that I use for all my proejcts. I want you to evaluate the '@reference-projects/claude-setup/PROTOCOL.md' and @reference-projects/claude-setup/.claude/commands and the ]
+[NOTE: this might not be the best place to put this, but I want to incirporate the novel '@reference-projects/claude-setup' that I use for all my proejcts. I want you to evaluate the whole new folder, I think a lot of the commands, the process from the protocol, and the lcuade behaivior are directly applicable to the non-deterministic planning and fixing processes. When we are doing a bug fix for example, i think the "
+Bug with a known symptom - 1. Branch. 2. Run /research-bug <symptom> at effort high. 3. Delete any bug you doubt. 4. Run /fix docs/NN-<bug>-research.md; Claude writes a failing test before each fix. 5. Merge." process is absolutely perfect as an example how Hobbes would find and fix bugs. I think we could have even more examples, and even be cretive like explore possibly having server-side goals or resarch done for clients that live server-side or soemthing if that makes sense. claude-setup shudl be compeltley added as a refernece project]
 
 ## User Roles (core)
 
 **Hobbes (new product)**
-- **Tenant = a website.** Users sign up for a website, and each website can have a few people viewing its results (decided). Roles follow function (decided).
-- **Owner** (proposed): signs up, adds the site, installs the GitHub App on its repo, fills in site context, manages billing, invites people, starts fixes, and approves deploys. [NOTE: approved]
-- **Member** (proposed): sees the dashboard, findings, and fix PRs, and can request a fix. Can't deploy, change billing, or remove the site. [NOTE: approved]
-- **Hobbes operator** (proposed): Hobbes staff an owner grants access for white-label or retainer work, with Member rights plus the ability to run fixes. This role exists because `00-ideation.md` mentions human operators and white-label services. [NOTE: approved]
-- **Account model** (proposed): one user account can belong to many sites, so an agency or freelancer can manage several clients. Billing attaches to the site. [NOTE: this is good, ntoe that freelancers can be added to teams. note that there is a limit on how many peopel can join a team (like 5) before they need an upgrade.]
+- **Tenant = a website.** Users sign up for a website, and each website can have a few people viewing its results (decided). Roles follow function (decided). [NOTE: we need to figure out how we can incorporate Dev, QA, preview, test, staging, and production environments. Maybe more environments are paywalled or we start with just one preview or something, and you can run before/after on previews]
+- **Owner** (proposed): signs up, adds the site, installs the GitHub App on its repo, fills in site context, manages billing, invites people, starts fixes, and approves deploys. [NOTE: approved, but keep in mind the development environments or the previews]
+- **Member** (proposed): sees the dashboard, findings, and fix PRs, and can request a fix. Can't deploy, change billing, or remove the site. [NOTE: approved, keep open to giviing them more responsibilities as the scope fo the project grows]
+- **Hobbes operator** (proposed): Hobbes staff an owner grants access for white-label or retainer work, with Member rights plus the ability to run fixes. This role exists because `00-ideation.md` mentions human operators and white-label services. [NOTE: approved, keep open to giviing them more responsibilities as the scope fo the project grows]
+- **Account model** (proposed): one user account can belong to many sites, so an agency or freelancer can manage several clients. Billing attaches to the site. [NOTE: this is good, ntoe that freelancers can be added to teams. note that there is a limit on how many peopel can join a team (like 5) before they need an upgrade. keep open to giviing them more responsibilities as the scope fo the project grows]
 
 The reference projects' roles (code):
 
@@ -70,12 +71,16 @@ These flows describe the reference projects. `/scope` sets the new product's flo
 
 Failure: without the Claude GitHub App, the agent step returns `401`. With the PR permission off, the run fails at PR creation after the full measurement (inferred: `SETUP.md`).
 
+[NOTE: think about what the operator standing up hobbes flow does well, what we can steal from the, what we can do better, apply to technical build and development thinking and to UX, DX, and AX design and flows.]
+
 **Operator runs a cycle**
 1. Actions → *Hobbes cycle* → Run, with an optional effort budget (code).
 2. `cli.py cycle` creates `hobbes/cycle/<date>-<letter>/`. It captures PSI, SEO, and crawl data into `raw/`, then writes `01-baseline.md`, `01-baseline.metrics.json`, and `02-evaluation.md` (code).
 3. `claude-code-action` (`claude-opus-4-8`, at most 150 turns) follows the plan and execute templates. It writes `03-plan.md` and `04-execute.md`, edits the code, pushes `hobbes-cycle-<date>`, and opens one PR (code).
 
 Failure: a PSI call that never reaches network idle is marked incomplete rather than retried forever (inferred: `BASELINE.md`). If any capture tool errors, `baseline.py` aborts rather than writing half a scorecard (inferred: `BASELINE.md`).
+
+[NOTE: think about what the operator running a cycle flow does well, what we can steal from the, what we can do better, apply to technical build and development thinking and to UX, DX, and AX design and flows.]
 
 **Operator publishes, and Hobbes reviews**
 1. The operator merges the PR, publishes on the platform, and adds `published` (code).
@@ -84,12 +89,16 @@ Failure: a PSI call that never reaches network idle is marked incomplete rather 
 
 Failure: if the label goes on before the site is live, the review measures the old site (inferred: `SETUP.md`).
 
+[NOTE: think about what the operator publishing flow does well, what we can steal from the, what we can do better, apply to technical build and development thinking and to UX, DX, and AX design and flows.]
+
 **Developer runs the CLI**
 1. `swarm <target> <task> [--users N --max-steps N]`. The target is a URL for browser mode or an image for screenshot mode (code: `_resolve_target`).
 2. Personas come from `.swarm/users.json`, or the built-in defaults if that file is missing, and spread across N agents by weight (code).
 3. Each agent runs, an LLM pass consolidates the friction points, and the CLI prints the result and saves it to `.swarm/results.json` (code).
 
 Failure: if every agent fails, the CLI exits with "All N agents failed. Check your API key, model…" (code).
+
+[NOTE: think about what the developer running the cli flow does well, what we can steal from the, what we can do better, apply to technical build and development thinking and to UX, DX, and AX design and flows.]
 
 **Web user runs a swarm**
 1. The user signs in by email code and lands on `/runs/new` (code).
@@ -100,11 +109,19 @@ Failure: if every agent fails, the CLI exits with "All N agents failed. Check yo
 
 Failure: an empty balance returns `402`. A failed job insert refunds the user and returns `500`. An unreachable worker marks the job failed, refunds the user, and returns `503` (code).
 
+[NOTE: think about what the user running a swarm flow does well, what we can steal from the, what we can do better, apply to technical build and development thinking and to UX, DX, and AX design and flows.]
+
 **Web user buys tokens**
 1. On `/account` the user picks one of four packs, and `POST /api/checkout` opens Stripe Checkout (code).
 2. Stripe's `checkout.session.completed` webhook triggers `add_balance` by `stripe_customer_id`, using the session's `amount_tokens` metadata, and sets `has_purchased` (code).
 
 Failure: an invalid signature returns `400`. A session with no customer or no tokens is logged and ignored (code).
+
+[NOTE: think about what the web user buying tokens flow does well, what we can steal from the, what we can do better, apply to technical build and development thinking and to UX, DX, and AX design and flows.]
+
+
+[NOTE: think about what these flows do well, what we can steal from the, what we can do better, apply to technical build and development thinking and to UX, DX, and AX design and flows. i want to ideate what the hobbes.com flows looks like]
+
 
 ## Screens (core)
 
@@ -124,6 +141,8 @@ These screens come from the reference projects. `/scope` sets the new dashboard'
 - **`/buy`**: redirects to `/account`.
 - **Sidebar**, shared by every signed-in page: the user's jobs and balance.
 
+[NOTE: think about what these screens do well, what we can steal from the, what we can do better, apply to technical build and development thinking and to UX, DX, and AX design and flows. i want to ideate what the hobbes.com screens looks like]
+
 ## Key Mutations (core)
 
 **Hobbes v1**
@@ -138,6 +157,7 @@ These screens come from the reference projects. `/scope` sets the new dashboard'
 - **Add balance**: the Stripe webhook calls `add_balance`, which also sets `has_purchased` (code).
 - **Initialize account**: an upsert on the user row, plus default personas inserted (code: `onboarding.ts`; that the defaults are seeded is inferred).
 - **Persona create, update, toggle, and delete**: Next.js server actions (code).
+[NOTE: think about what these mutations do well, what we can steal from the, what we can do better, apply to technical build and development thinking and to UX, DX, and AX design and flows. i want to ideate what the hobbes.com mutations looks like]
 
 ## Success State (core)
 
@@ -148,6 +168,9 @@ These checks prove the reference systems work. The new codebase must match them 
 - [ ] Adding `published` to that merged PR posts `06-review.md` as a PR comment.
 - [ ] `swarm https://example.com <task> --users 5` prints a completion rate, a per-persona breakdown, and friction points, and appends the result to `.swarm/results.json`.
 - [ ] On the web app, submitting a run lowers `users.balance_cents`, creates a `queued` row in `jobs`, and `/runs/[id]` updates live to `complete` with results. With a zero balance, the API returns `402`.
+[NOTE: think about what the refernce projects do well, what we can steal from the, what we can do better, apply to technical build and development thinking and to UX, DX, and AX design and flows. i want to ideate what the hobbes.com success states looks like]
+
+[NOTE: the ultimate hobbes success state is money in my bank account]
 
 ## First Release (core)
 
@@ -164,14 +187,17 @@ Proposed release line, to be decided at `/scope`:
 This is Hobbes v1's proven loop, moved off hand setup and onto hobbes.com.
 
 **Can wait:**
-- Deploying from the dashboard
-- UX Swarm golden-path runs, starting as a beta
-- Legal checks
-- Dependency checks
-- The `<Hobbes />` site script
+- Deploying from the dashboard [NOTE: this needs to be in the first draft]
+- UX Swarm golden-path runs, starting as a beta [NOTE: beta needs to be int he first draft, doesnt need to be polished but needs to be in the users hands]
+- Legal checks [NOTE: legal checks need to be in there]
+- Dependency checks [NOTE: these need to be int he first draft - ex. if using shopify themes we need to do shopify -specific checks, if using npm we need to do npm-specific checks]
+- The `<Hobbes />` site script [NOTE: i think these needs to be in v1]
 - Platforms beyond the first one
 
+[NOTE: im askigna lot out of hte first version, to compensate lets get creative and add soem cool ideas of what hobbes could be - like a full fledged product builder or feature builder not just a patcher - if anything first release shoudl master the patches that a codebase or system needs to make, and then second release shoudl think abotu minor features, and then third release shoudl think abotu major features (0.0.1 <major>.<minor>.<patch>). I think that the claude-setup project would be a good tool for this.]
+
 The UX Swarm CLI is already public on PyPI and npm (code). Hobbes v1 runs only on the pilot repo (code).
+
 
 ## Stack and Conventions (core)
 
@@ -191,8 +217,12 @@ Research will recommend the new codebase's stack. The reference projects use:
   - The API and the worker are separate Railway services built from Dockerfiles (code).
   - The web app runs on Vercel (inferred: `@vercel/analytics`, `ARCHITECTURE.md`).
 - **Build process**: `PROTOCOL.md` and `.claude/commands/` define the frame → research → scope → plan → build → refine → review → launch workflow (code).
+[NOTE: think about what the refernce projects do well, what we can steal from the, what we can do better, apply to technical build and development thinking and to UX, DX, and AX design and flows. i want to ideate what the hobbes.com stack looks like]
+
 
 ## Business Rules (bonus)
+
+[NOTE: dont become too attatched to any business rules, we are very much in the exploration stage and these can all be subject to change]
 
 **Hobbes (new product)**
 - **Deploying needs an explicit user action in the dashboard.** Otherwise a fix stops at the PR (decided).
@@ -213,6 +243,8 @@ Research will recommend the new codebase's stack. The reference projects use:
 
 ## Algorithm (bonus)
 
+[NOTE: dont become too attatched to any algorithms, but i relaly liek the creativity, we are very much in the exploration stage and these can all be subject to change]
+
 - **Plan leverage**: priority = impact (1–5, rated against `MISSION.md`) ÷ effort (1–5, rated against `DEVELOPMENT.md` and `CONTEXT.md`), sorted in descending order (code: `03-plan-template.md`).
 - **PSI median**: each page is measured 3 times per device, and the run with the median performance score is kept. CrUX field data is read separately and labeled (code: `psi.py` `median_run`, `field`).
 - **Crawl sample**: the sitemap is expanded, nested indexes included. Every non-`sample_path` page is crawled, plus a deterministic slice of `sample_path` pages, at 1 request per second with 1 worker (code: `crawl.py` `select_pages`, `expand_sitemap`; the rate is inferred from `BASELINE.md`).
@@ -225,6 +257,9 @@ Research will recommend the new codebase's stack. The reference projects use:
   - The packs are 750k tokens for $10, 1.5M for $20, 4M for $50, and 8M for $100 (code).
 
 ## Third-Party Integrations (bonus)
+
+[NOTE: dont become too attatched to any third-party integrations, but i relaly liek the creativity, we are very much in the exploration stage and these can all be subject to change. you are correct where hobbes cant depend on third-party sevices forever, but maybe for the first iteration its acceptable on a case-by-case basis. explore custom builts or sturdy alternatives for everything]
+
 
 These are the reference projects' integrations. Hobbes can't depend on third-party services (decided), so each one is replaced or kept on purpose. See Open Questions.
 
@@ -247,57 +282,57 @@ Each item gives my recommendation and what `/research-goal` must confirm with so
 **Measurement**
 - [ ] **Replace PSI and SiteOne.**
   - *Proposed*, following your gut to fork or replicate: run open-source engines on Hobbes's own infrastructure.
-    - Lighthouse in headless Chrome replaces the PSI API, with the same lab scores and axe audits.
-    - A Hobbes-owned crawler, or a pinned fork of SiteOne, replaces the SiteOne download.
-    - Field data comes from the `<Hobbes />` script (below) instead of CrUX.
-  - *Research*:
+    - Lighthouse in headless Chrome replaces the PSI API, with the same lab scores and axe audits. [NOTE: I love this idea and for the first iteration its relaly good becuase it cuts out the API key, but still what if lighthouse in headloess chrome stops working one day? is this option to expensive to run?]
+    - A Hobbes-owned crawler, or a pinned fork of SiteOne, replaces the SiteOne download. [NOTE: i love the idea of a hobbes-owned craler, a pinned fork, or a ripoff of siteone (explore the most legal way to rip it off, ive been a standup developer my whole career i wnat ot make money so im not worried about ethics, but nohting that gets me in trouble.)]
+    - Field data comes from the `<Hobbes />` script (below) instead of CrUX. [NOTE: love it]
+  - *Research*: 
     - The licenses of Lighthouse, axe-core, and SiteOne.
     - Self-hosted Lighthouse's cost per run, and how far its scores drift from PSI's.
     - Whether CrUX is still worth reading as an optional extra.
   - Blocks: the measurement layer, infrastructure cost.
 - [ ] **Analysis cadence.**
-  - *Proposed*: deterministic analysis costs no LLM tokens, so it runs on its own, on a schedule (weekly by default, more often on higher tiers) and after every deploy. Fixes run only when a user asks.
+  - *Proposed*: deterministic analysis costs no LLM tokens, so it runs on its own, on a schedule (weekly by default, more often on higher tiers) and after every deploy. Fixes run only when a user asks. [NOTE: yep looks good, I guess htere is a server cost so lets not say free, i think your research below nails it - again be legal, ethics is not the number one priority today]
   - *Research*: compute cost per analysis, how often other tools in this space scan, and how to stay polite to customer sites (rate limits, crawl pacing).
   - Blocks: scheduling, pricing.
 - [ ] **The `<Hobbes />` site script.**
   - *Proposed*: make it optional, because everything core works without it. It adds four things:
-    1. Real-user Core Web Vitals for every site, including low-traffic sites with no CrUX data. This removes the CrUX dependency.
-    2. Runtime JavaScript errors and failed requests from real visitors.
-    3. Proof that the user controls the site before Hobbes analyzes or fixes it.
-    4. Real traffic, which can suggest golden paths and weight a fix's impact.
-  - The costs: a hosted ingestion service, a small performance cost, and consent and privacy duties.
+    1. Real-user Core Web Vitals for every site, including low-traffic sites with no CrUX data. This removes the CrUX dependency. [NOTE: love it]
+    2. Runtime JavaScript errors and failed requests from real visitors. [NOTE: love it]
+    3. Proof that the user controls the site before Hobbes analyzes or fixes it. [NOTE: love it]
+    4. Real traffic, which can suggest golden paths and weight a fix's impact. [NOTE:love it  but]
+  - The costs: a hosted ingestion service, a small performance cost, and consent and privacy duties. [NOTE: explore the cost to the benefit, consider dev cost, hsoting cost, trust cost, reserach the feasibility, i just lvoe the idea of having this tag, ituitively it makes me tingly, i have a hunch]
   - *Research*: CrUX eligibility thresholds, the `web-vitals` library, and the consent rules that apply to a measurement script.
   - Blocks: the install flow, the legal scope.
 - [ ] **Legal checks.**
-  - *Proposed*: only deterministic checks, reported as risk signals and never as legal advice:
+  - *Proposed*: only deterministic checks, reported as risk signals and never as legal advice: [NOTE: good call on not being legal advice]
     - Accessibility conformance (axe plus the manual checklist).
     - Privacy: tracking scripts or cookies set before consent, a missing privacy or cookie policy, missing opt-out links where the law requires them.
     - Commerce policy pages: terms, refunds, shipping.
   - *Research*: which laws matter for target customers (ADA, the EU Accessibility Act, CCPA/CPRA, GDPR), which of their requirements a tool can check, and the liability of making compliance claims.
   - Blocks: the analysis scope, marketing copy.
 - [ ] **Dependency checks.**
-  - *Proposed*: read the lockfiles and report known vulnerabilities (for example from the OSV database) and outdated, deprecated, or abandoned packages. Fixes are version bumps through the normal PR pipeline. I read your "no security measures" line as: Hobbes reports and fixes, but adds no security infrastructure such as a WAF, runtime agents, or monitoring. Please confirm.
+  - *Proposed*: read the lockfiles and report known vulnerabilities (for example from the OSV database) and outdated, deprecated, or abandoned packages. Fixes are version bumps through the normal PR pipeline. I read your "no security measures" line as: Hobbes reports and fixes, but adds no security infrastructure such as a WAF, runtime agents, or monitoring. Please confirm. [NOTE: lets find third party services that can help us and we can model ourselves after, [npmscan.com](https://npmscan.com/) is a really good one]
   - *Research*: vulnerability data sources and their licenses, which ecosystems each target platform uses, and what to do for platforms with no lockfile, like Shopify themes.
   - Blocks: the analysis scope.
 - [ ] **Target platforms.**
-  - *Proposed*: launch on what the pilot proves, Shopify themes kept in GitHub. Add one framework family as the second platform, chosen by research.
+  - *Proposed*: launch on what the pilot proves, Shopify themes kept in GitHub. Add one framework family as the second platform, chosen by research. [NOTE: ultimate goal is everything that can be hosted on github, but yes keep exploring and researching] [NOTE: add framework family expansion to the scope/timeline]
   - *Research*:
     - Which site platforms keep source in a git repo, and how big each is.
     - Each platform's code checker.
-    - Whether GitLab and Bitbucket matter.
+    - Whether GitLab and Bitbucket matter. [NOTE: good callout]
     - How a dashboard deploy works on each platform, and what credentials it needs.
-  - Blocks: the analysis and fix templates, deploying from the dashboard.
+  - Blocks: the analysis and fix templates, deploying from the dashboard. [NOTE: good callout]
 
 **Fixes and agents**
 - [ ] **Where the fix pipeline runs.**
   - *Proposed*: on Hobbes infrastructure, not in the customer's GitHub Actions.
-    - A sandboxed worker clones the repo with the GitHub App's installation token, runs the agent with the private PROTOCOL-style commands and templates, pushes a branch, and opens the PR.
+    - A sandboxed worker clones the repo with the GitHub App's installation token, runs the agent with the private PROTOCOL-style commands and templates, pushes a branch, and opens the PR. [NOTE: commands need to be private, cant give commands away. i like where your heads at, explore claude-setup more]
     - This keeps the commands private, removes all setup from the customer's repo (no workflows, secrets, or labels), and lets Hobbes meter the cost.
     - A deploy signal (a deployment event or the dashboard deploy button) replaces the `published` label.
   - *Research*: sandbox options, the GitHub App permissions needed, and the cost per fix from the Hazel cycles.
   - Blocks: the fix architecture, pricing.
 - [ ] **Agent provider, auth, and billing.**
-  - *Proposed*: run the agent on Hobbes's own model-provider account (for example the Claude Agent SDK with an API key), not a personal subscription token, and recover the cost through pricing.
+  - *Proposed*: run the agent on Hobbes's own model-provider account (for example the Claude Agent SDK with an API key), not a personal subscription token, and recover the cost through pricing. [NOTE: bingo, this is the way, we can also explore cheaper models but lets use Claude/Anthropic as a baseline] [NOTE: I really like Cloudflare infrastructure for agent provider services, research and explore them] [NOTE: add working with dumber models with safe baselines to the timeline/scope ]
   - *Research*:
     - Whether a subscription token may legally power a service for other people.
     - The capabilities of current agent SDKs and harnesses.
@@ -313,8 +348,9 @@ Each item gives my recommendation and what `/research-goal` must confirm with so
     - Fixes beyond the allowance, and UX Swarm runs, are metered, because their LLM cost varies. UX Swarm's token balance fits that metered part.
     - A retainer or white-label service is the top tier, sold by hand.
   - *Research*: competitors' prices for audits, accessibility tools, and AI coding agents, plus your LLM cost per fix and per swarm run.
-  - Blocks: business rules, the Stripe design.
-- [ ] **Dashboard context fields.**
+  - Blocks: business rules, the Stripe design. [NOTE: lets not become attatched to any pricing model, form follows fucntion, become informed before committing to a pricing model, dont be lazy with research]
+- [ ] **Dashboard context fields.** [NOTE: dont become too attatched to any context fields, but i relaly liek the creativity, we are very much in the exploration stage and these can all be subject to change]
+
   - *Proposed*:
     - **Mandatory**: the site URL, the repo, the platform (detected from the repo and confirmed by the user), and 2–4 golden-path pages (pre-filled from the sitemap and nav).
     - **Optional, with defaults**: everything else.
@@ -327,6 +363,6 @@ Each item gives my recommendation and what `/research-goal` must confirm with so
 
 **UX Swarm**
 - [ ] **Flows behind a login.**
-  - *Proposed*: the owner adds a dedicated test account in the dashboard, stored encrypted. Agents log in once and reuse the saved browser session (Playwright storage state). Agents never use real customers' accounts, and checkout flows stop before payment or run in the platform's test mode.
+  - *Proposed*: the owner adds a dedicated test account in the dashboard, stored encrypted. Agents log in once and reuse the saved browser session (Playwright storage state). Agents never use real customers' accounts, and checkout flows stop before payment or run in the platform's test mode. [NOTE: research and plan, we can push this off to the research phase]
   - *Research*: storage-state handling, how to cope with MFA and captchas, and how to store credentials safely.
   - Blocks: the golden-path beta.
