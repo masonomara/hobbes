@@ -1,0 +1,190 @@
+{% comment %}
+  Renders product variant options
+
+  Accepts:
+  - product: {Object} product object.
+  - option: {Object} current product_option object.
+  - block: {Object} block object.
+  - picker_type: {String} type of picker to dispay
+
+
+  Usage:
+  {% render 'product-variant-options',
+    product: product,
+    option: option,
+    block: block
+    picker_type: picker_type
+  %}
+{% endcomment %}
+{%- liquid
+  assign variants_available_arr = product.variants | map: 'available'
+  assign variants_option1_arr = product.variants | map: 'option1'
+  assign variants_option2_arr = product.variants | map: 'option2'
+  assign variants_option3_arr = product.variants | map: 'option3'
+
+  assign product_form_id = 'product-form-' | append: section.id
+
+  # Embroidery is a hidden product option, not a real variant axis. Left
+  # alone, a Size (option 1) counts as "available" if either its Standard
+  # or its Embroidered variant has stock — so a size can show in stock on
+  # the web while the real (Standard) garment is sold out on the backend,
+  # or the reverse. Resolve the embroidery option's position so the Size
+  # check below can require the Standard variant specifically, everywhere
+  # else falls back to stock Dawn behavior unchanged.
+  assign embroidery_enabled = false
+  if product.tags contains 'embroidery' or product.metafields.custom.embroidery_enabled
+    assign embroidery_enabled = true
+  endif
+  assign embroidery_option_name = settings.embroidery_option_name | default: 'Embroidery'
+  assign embroidery_no_value = settings.embroidery_no_value | default: 'Standard'
+  assign embroidery_option_position = 0
+  if embroidery_enabled
+    for embroidery_opt in product.options_with_values
+      if embroidery_opt.name == embroidery_option_name
+        assign embroidery_option_position = embroidery_opt.position
+      endif
+    endfor
+  endif
+  assign variants_embroidery_axis_arr = variants_option1_arr
+  case embroidery_option_position
+    when 2
+      assign variants_embroidery_axis_arr = variants_option2_arr
+    when 3
+      assign variants_embroidery_axis_arr = variants_option3_arr
+  endcase
+-%}
+
+{%- for value in option.values -%}
+  {%- liquid
+    assign option_disabled = true
+
+    for option1_name in variants_option1_arr
+      assign counts_toward_stock = true
+      if embroidery_enabled and embroidery_option_position > 0 and embroidery_option_position != 1 and option.position == 1 and variants_embroidery_axis_arr[forloop.index0] != embroidery_no_value
+        assign counts_toward_stock = false
+      endif
+
+      case option.position
+        when 1
+          if variants_option1_arr[forloop.index0] == value and variants_available_arr[forloop.index0] and counts_toward_stock
+            assign option_disabled = false
+          endif
+        when 2
+          if option1_name == product.selected_or_first_available_variant.option1 and variants_option2_arr[forloop.index0] == value and variants_available_arr[forloop.index0]
+            assign option_disabled = false
+          endif
+        when 3
+          if option1_name == product.selected_or_first_available_variant.option1 and variants_option2_arr[forloop.index0] == product.selected_or_first_available_variant.option2 and variants_option3_arr[forloop.index0] == value and variants_available_arr[forloop.index0]
+            assign option_disabled = false
+          endif
+      endcase
+    endfor
+
+    if value.swatch.image
+      assign image_url = value.swatch.image | image_url: width: 50
+      assign swatch_value = 'url(' | append: image_url | append: ')'
+    elsif value.swatch.color
+      assign swatch_value = 'rgb(' | append: value.swatch.color.rgb | append: ')'
+    else
+      assign swatch_value = null
+    endif
+  -%}
+
+  {%- capture input_id -%}
+    {{ section.id }}-{{ option.position }}-{{ forloop.index0 -}}
+  {%- endcapture -%}
+
+  {%- capture label_unavailable %}
+    <span class="visually-hidden label-unavailable">
+      {{- 'products.product.variant_sold_out_or_unavailable' | t -}}
+    </span>
+  {%- endcapture %}
+
+  {%- if picker_type == 'swatch' -%}
+    {% assign checked = false %}
+    {% if option.selected_value == value %}
+      {% comment %}theme-check-disable UnusedAssign{% endcomment %}
+      {% assign checked = true %}
+      {% comment %}theme-check-enable UnusedAssign{% endcomment %}
+    {% endif %}
+    {% render 'swatch-input', id: input_id, name: option.name, value: value, product_form_id: product_form_id, checked: checked, disabled: option_disabled, shape: block.settings.swatch_shape, help_text: label_unavailable %}
+  {%- elsif picker_type == 'button' -%}
+    <input
+      type="radio"
+      id="{{ input_id }}"
+      name="{{ option.name }}"
+      value="{{ value | escape }}"
+      aria-label="{{ value | escape }}"
+      form="{{ product_form_id }}"
+      {% if option.selected_value == value %}
+        checked
+      {% endif %}
+      {% if option_disabled %}
+        class="disabled"
+      {% endif %}
+    >
+    <label for="{{ input_id }}">
+      <div
+        style="
+          display: flex;
+          flex-direction: row;
+
+          gap: 8px;
+        "
+      >
+        {% if value.variant.metafields.custom.hex_color != blank and option.name == 'Color' %}
+          <div
+            style=" height: 16px; width: 16px; border-radius: 100px; margin-left: -2px; transform: translateY(10px); background-color:{{  value.variant.metafields.custom.hex_color }}"
+          >
+            &nbsp;
+          </div>
+        {% elsif value and option.name == 'Color' %}
+          <div style=" height: 16px; width: 16px; border-radius: 100px; margin-left: -2px; transform: translateY(10px); background-color:{{ value | split: ' ' | last | handle }}">
+            &nbsp;
+          </div>
+        {% endif %}
+        {{ value -}}
+        {{ label_unavailable }}
+      </div>
+    </label>
+  {%- elsif picker_type == 'dropdown' or picker_type == 'swatch_dropdown' -%}
+    <option
+      value="{{ value | escape }}"
+      {% if option.selected_value == value %}
+        selected="selected"
+      {% endif %}
+      {% if swatch_value and picker_type == 'swatch_dropdown' %}
+        data-option-swatch-value="{{ swatch_value }}"
+      {% endif %}
+    >
+      {% if option_disabled -%}
+        {{- 'products.product.value_unavailable' | t: option_value: value -}}
+      {%- else -%}
+        {{- value -}}
+      {%- endif %}
+    </option>
+  {%- endif -%}
+{%- endfor -%}
+{% comment %}
+
+This file has been rewritten to preserve the original behavior.
+
+---
+Changes:
+- from: |-
+    {%
+          render 'swatch-input',
+          id: input_id,
+          name: option.name,
+          value: value | escape,
+          product_form_id: product_form_id,
+          checked: checked,
+          disabled: option_disabled,
+          shape: block.settings.swatch_shape,
+          help_text: label_unavailable
+        %}
+  to: "{% render 'swatch-input', id: input_id, name: option.name, value: value, product_form_id:
+    product_form_id, checked: checked, disabled: option_disabled, shape: block.settings.swatch_shape,
+    help_text: label_unavailable %}"
+  position: 4315..4534
+{% endcomment %}

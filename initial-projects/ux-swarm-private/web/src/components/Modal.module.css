@@ -1,0 +1,127 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(33, 34, 44, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 32px;
+}
+
+@media (max-width: 599px) {
+  .backdrop {
+    padding: 32px 16px;
+  }
+}
+
+.panel {
+  background: var(--bg);
+  border: 1px solid var(--white);
+  padding: 32px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 464px;
+}
+
+@media (max-width: 599px) {
+  .panel {
+    padding: 32px 16px;
+    width: fit-content;
+    max-width: 432px;
+  }
+}
+
+.title {
+  color: var(--white);
+  font-weight: 700;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 400px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+}
+
+.right {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+.dangerBtn {
+  position: relative;
+  color: var(--muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
+  letter-spacing: inherit;
+  border: 1px solid transparent;
+  padding: 8px 0px;
+  margin: -9px 0px;
+}
+
+.dangerBtn:hover {
+  color: var(--red);
+}
+
+.cancelBtn {
+  color: var(--white);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
+  letter-spacing: inherit;
+}
+
+.cancelBtn:hover {
+  color: var(--accent);
+}
+
+.primaryBtn {
+  position: relative;
+  color: var(--accent);
+  background: none;
+  border: 1px solid var(--accent);
+  padding: 8px 8px;
+  margin: -9px 0px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+  letter-spacing: inherit;
+}
+
+.primaryBtn:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.primaryBtn:disabled {
+  color: var(--muted);
+  background: none;
+  border: 1px solid var(--muted);
+  cursor: default;
+}
+
+.spinnerOverlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

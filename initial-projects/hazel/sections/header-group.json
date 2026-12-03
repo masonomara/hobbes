@@ -1,0 +1,107 @@
+/*
+ * ------------------------------------------------------------
+ * IMPORTANT: The contents of this file are auto-generated.
+ *
+ * This file may be updated by the Shopify admin theme editor
+ * or related systems. Please exercise caution as any changes
+ * made to this file may be overwritten.
+ * ------------------------------------------------------------
+ */
+{
+  "name": "t:sections.header.name",
+  "type": "header",
+  "sections": {
+    "announcement-bar": {
+      "type": "announcement-bar",
+      "blocks": {
+        "announcement_BALzUB": {
+          "type": "announcement",
+          "settings": {
+            "text": "All On Sale Items Are Final Sale",
+            "link": ""
+          }
+        }
+      },
+      "block_order": [
+        "announcement_BALzUB"
+      ],
+      "custom_css": [
+        ".utility-bar--bottom-border {border-bottom-color: #000; font-family: \"PragmaticaCondensed\"; font-weight: 400;}",
+        ".utility-bar--bottom-border * {font-family: \"PragmaticaCondensed\"; font-weight: 400; text-transform: uppercase; font-size: 16px;}"
+      ],
+      "settings": {
+        "color_scheme": "scheme-1",
+        "show_alerts": true,
+        "alerts_message": "Be the first to know about drops & restocks",
+        "alerts_button_label": "Get alerts",
+        "show_line_separator": true,
+        "show_social": false,
+        "auto_rotate": false,
+        "change_slides_speed": 5,
+        "enable_country_selector": false,
+        "enable_language_selector": false
+      }
+    },
+    "header": {
+      "type": "header",
+      "settings": {
+        "logo_position": "top-center",
+        "menu": "navbar-menu",
+        "menu_type_desktop": "dropdown",
+        "sticky_header_type": "always",
+        "show_line_separator": true,
+        "color_scheme": "scheme-1",
+        "menu_color_scheme": "scheme-1",
+        "enable_country_selector": false,
+        "enable_language_selector": false,
+        "mobile_logo_position": "center",
+        "margin_bottom": 0,
+        "padding_top": 12,
+        "padding_bottom": 12,
+        "megamenu_title_one": "",
+        "link_one_a": "",
+        "text_one_a": "",
+        "link_one_b": "",
+        "text_one_b": "",
+        "megamenu_title_two": "Hazel Brand",
+        "link_two_a": "shopify://products/the-hzl-betty-lou-mockneck",
+        "image_two_a": "shopify://shop_images/library-33D72018-1A55-4B8C-811F-3F01ECF15DF5-L0-001.jpg",
+        "text_two_a": "The Betty Lou Mock",
+        "link_two_b": "shopify://products/the-hazel-football-hoodie",
+        "image_two_b": "shopify://shop_images/library-AA48766C-A3BF-4A43-9DD8-5CF0CB163FF8-L0-001.jpg",
+        "text_two_b": "The Football Hoodie",
+        "megamenu_title_three": "Clothing",
+        "link_three_a": "shopify://products/the-hazel-windbreaker",
+        "image_three_a": "shopify://shop_images/library-2FE42151-F040-4250-AE22-E20013F8084C-L0-001.jpg",
+        "text_three_a": "The Hazel Windbreaker",
+        "link_three_b": "shopify://products/the-hzl-evergreen-fleece",
+        "image_three_b": "shopify://shop_images/B971C01A-0BAF-4FB8-9A87-7C00D51C525A.jpg",
+        "text_three_b": "The Evergreen Fleece",
+        "megamenu_title_four": "",
+        "link_four_a": "",
+        "text_four_a": "",
+        "link_four_b": "",
+        "text_four_b": "",
+        "megamenu_title_five": "",
+        "link_five_a": "",
+        "text_five_a": "",
+        "link_five_b": "",
+        "text_five_b": "",
+        "megamenu_title_six": "",
+        "link_six_a": "",
+        "text_six_a": "",
+        "link_six_b": "",
+        "text_six_b": "",
+        "megamenu_title_seven": "",
+        "link_seven_a": "",
+        "text_seven_a": "",
+        "link_seven_b": "",
+        "text_seven_b": ""
+      }
+    }
+  },
+  "order": [
+    "announcement-bar",
+    "header"
+  ]
+}

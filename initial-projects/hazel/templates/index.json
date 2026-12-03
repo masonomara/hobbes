@@ -1,0 +1,523 @@
+/*
+ * ------------------------------------------------------------
+ * IMPORTANT: The contents of this file are auto-generated.
+ *
+ * This file may be updated by the Shopify admin theme editor
+ * or related systems. Please exercise caution as any changes
+ * made to this file may be overwritten.
+ * ------------------------------------------------------------
+ */
+{
+  "sections": {
+    "image_with_text_ePNAK8": {
+      "type": "image-with-text",
+      "blocks": {
+        "heading_qi9FzF": {
+          "type": "heading",
+          "settings": {
+            "heading": "The Field of Dreams Collection",
+            "heading_size": "h1"
+          }
+        },
+        "button_AWmtwA": {
+          "type": "button",
+          "settings": {
+            "button_label": "Shop Now",
+            "button_link": "shopify://collections/the-field-of-dreams-collection",
+            "button_style_secondary": false
+          }
+        }
+      },
+      "block_order": [
+        "heading_qi9FzF",
+        "button_AWmtwA"
+      ],
+      "disabled": true,
+      "custom_css": [
+        "@media screen and (max-width: 749px) {.image-with-text {margin: 52px 0px -52px; }}",
+        "@media screen and (max-width: 599px) {.image-with-text {margin: 48px 8px -48px !important; }}"
+      ],
+      "settings": {
+        "image": "shopify://shop_images/unnamed_1.png",
+        "height": "adapt",
+        "desktop_image_width": "medium",
+        "layout": "image_first",
+        "desktop_content_position": "top",
+        "desktop_content_alignment": "left",
+        "content_layout": "no-overlap",
+        "section_color_scheme": "",
+        "color_scheme": "",
+        "image_behavior": "none",
+        "mobile_content_alignment": "left",
+        "padding_top": 16,
+        "padding_bottom": 40
+      }
+    },
+    "hero_QK67RC": {
+      "type": "hero",
+      "blocks": {
+        "slide_a7wBaG": {
+          "type": "slide",
+          "settings": {
+            "image": "shopify://shop_images/IMG_5674.jpg",
+            "heading": "",
+            "enable_video_looping": true,
+            "video_url": "",
+            "description": "",
+            "heading_size": "h1",
+            "subheading": "",
+            "button_label": "",
+            "link": "shopify://collections/new-arrivals-1",
+            "button_style_secondary": false,
+            "box_align": "middle-center",
+            "show_text_box": true,
+            "text_alignment": "center",
+            "image_overlay_opacity": 0,
+            "color_scheme": "",
+            "text_alignment_mobile": "center"
+          }
+        },
+        "slide_UQmn8n": {
+          "type": "slide",
+          "settings": {
+            "image": "shopify://shop_images/IMG_5695.jpg",
+            "heading": "",
+            "enable_video_looping": true,
+            "video_url": "",
+            "description": "",
+            "heading_size": "h1",
+            "subheading": "Tell your brand's story through images",
+            "button_label": "On Sale",
+            "link": "shopify://collections/all-clothing",
+            "button_style_secondary": false,
+            "box_align": "middle-center",
+            "show_text_box": true,
+            "text_alignment": "center",
+            "image_overlay_opacity": 0,
+            "color_scheme": "",
+            "text_alignment_mobile": "center"
+          }
+        },
+        "slide_Vwba6W": {
+          "type": "slide",
+          "settings": {
+            "image": "shopify://shop_images/IMG_5677.jpg",
+            "heading": "",
+            "enable_video_looping": true,
+            "video_url": "",
+            "description": "",
+            "heading_size": "h1",
+            "subheading": "Tell your brand's story through images",
+            "button_label": "Button label",
+            "link": "shopify://collections/all-clothing",
+            "button_style_secondary": false,
+            "box_align": "middle-center",
+            "show_text_box": true,
+            "text_alignment": "center",
+            "image_overlay_opacity": 0,
+            "color_scheme": "scheme-1",
+            "text_alignment_mobile": "center"
+          }
+        }
+      },
+      "block_order": [
+        "slide_a7wBaG",
+        "slide_UQmn8n",
+        "slide_Vwba6W"
+      ],
+      "settings": {
+        "layout": "full_bleed",
+        "slide_height": "medium",
+        "slider_visual": "counter",
+        "auto_rotate": false,
+        "change_slides_speed": 5,
+        "image_behavior": "none",
+        "show_text_below": true,
+        "accessibility_info": "Slideshow about our brand"
+      }
+    },
+    "featured_collection": {
+      "type": "featured-collection",
+      "settings": {
+        "title": "New Arrivals",
+        "heading_size": "h2",
+        "description": "<p><a href=\"/collections/new-arrivals-1\" title=\"New Arrivals\"><em>View More</em></a></p>",
+        "show_description": false,
+        "description_style": "body",
+        "collection": "all-products",
+        "products_to_show": 10,
+        "columns_desktop": 4,
+        "full_width": true,
+        "show_view_all": false,
+        "view_all_style": "outline",
+        "enable_desktop_slider": false,
+        "color_scheme": "scheme-1",
+        "image_ratio": "portrait",
+        "image_shape": "default",
+        "show_secondary_image": true,
+        "show_vendor": false,
+        "show_rating": false,
+        "enable_quick_add": true,
+        "columns_mobile": "2",
+        "swipe_on_mobile": false,
+        "padding_top": 44,
+        "padding_bottom": 68
+      }
+    },
+    "image_banner_FBBgng": {
+      "type": "image-banner",
+      "blocks": {
+        "heading_dFYcgU": {
+          "type": "heading",
+          "settings": {
+            "heading": "",
+            "heading_size": "h1"
+          }
+        },
+        "buttons_NggGzC": {
+          "type": "buttons",
+          "settings": {
+            "button_label_1": "Shop New",
+            "button_link_1": "shopify://collections/new-arrivals-1",
+            "button_style_secondary_1": false,
+            "button_label_2": "",
+            "button_link_2": "",
+            "button_style_secondary_2": false
+          }
+        }
+      },
+      "block_order": [
+        "heading_dFYcgU",
+        "buttons_NggGzC"
+      ],
+      "disabled": true,
+      "settings": {
+        "image": "shopify://shop_images/2219CCA9-4A0C-4BFA-A5DD-EA440BEA524C.jpg",
+        "image_overlay_opacity": 0,
+        "image_height": "medium",
+        "desktop_content_position": "middle-center",
+        "show_text_box": false,
+        "desktop_content_alignment": "center",
+        "color_scheme": "",
+        "image_behavior": "none",
+        "mobile_content_alignment": "center",
+        "stack_images_on_mobile": true,
+        "show_text_below": true
+      }
+    },
+    "collection_list_kaVGXt": {
+      "type": "collection-list",
+      "blocks": {
+        "featured_collection_jcGVbc": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "all-clothing",
+            "collection_image_alt": "shopify://shop_images/63BFCCF8-F17E-4BDC-A521-EDCCB285CD39.jpg",
+            "collection_title_alt": "ALL CLOTHING"
+          }
+        },
+        "featured_collection_JzUhCy": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "all-accessories",
+            "collection_image_alt": "shopify://shop_images/016EAC7D-7BE4-427B-B786-448AB98A16E5.jpg",
+            "collection_title_alt": "Collection"
+          }
+        },
+        "featured_collection_WKjjAP": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "home",
+            "collection_image_alt": "shopify://shop_images/431580890_1515238102380133_804420983524875232_n.jpg",
+            "collection_title_alt": "Collection"
+          }
+        }
+      },
+      "block_order": [
+        "featured_collection_jcGVbc",
+        "featured_collection_JzUhCy",
+        "featured_collection_WKjjAP"
+      ],
+      "disabled": true,
+      "settings": {
+        "title": "",
+        "heading_size": "h1",
+        "image_ratio": "square",
+        "columns_desktop": 3,
+        "color_scheme": "scheme-1",
+        "show_view_all": false,
+        "columns_mobile": "1",
+        "swipe_on_mobile": false,
+        "padding_top": 36,
+        "padding_bottom": 36
+      }
+    },
+    "featured_collection_jJRKa3": {
+      "type": "featured-collection",
+      "custom_css": [
+        ".collection:has(.collection__title.title-wrapper) {padding-top: 68px;}"
+      ],
+      "settings": {
+        "title": "EVI11 TWIN VINTAGE",
+        "heading_size": "h1",
+        "description": "<p><a href=\"/collections/vintage\" title=\"All Vintage\"><em>View More</em></a></p>",
+        "show_description": false,
+        "description_style": "body",
+        "collection": "vintage",
+        "products_to_show": 5,
+        "columns_desktop": 4,
+        "full_width": false,
+        "show_view_all": false,
+        "view_all_style": "solid",
+        "enable_desktop_slider": false,
+        "color_scheme": "",
+        "image_ratio": "adapt",
+        "image_shape": "default",
+        "show_secondary_image": false,
+        "show_vendor": false,
+        "show_rating": false,
+        "enable_quick_add": true,
+        "columns_mobile": "2",
+        "swipe_on_mobile": false,
+        "padding_top": 68,
+        "padding_bottom": 68
+      }
+    },
+    "image_banner_PKB4Q8": {
+      "type": "image-banner",
+      "blocks": {
+        "heading_WVNBx4": {
+          "type": "heading",
+          "settings": {
+            "heading": "VISIT HAZEL BOUTIQUE",
+            "heading_size": "h1"
+          }
+        },
+        "buttons_x9cyim": {
+          "type": "buttons",
+          "settings": {
+            "button_label_1": "View Store Locations",
+            "button_link_1": "shopify://pages/store-locations",
+            "button_style_secondary_1": false,
+            "button_label_2": "",
+            "button_link_2": "",
+            "button_style_secondary_2": false
+          }
+        }
+      },
+      "block_order": [
+        "heading_WVNBx4",
+        "buttons_x9cyim"
+      ],
+      "disabled": true,
+      "settings": {
+        "image": "shopify://shop_images/396115935_1367048327572414_2705355276453869580_n.jpg",
+        "image_overlay_opacity": 10,
+        "image_height": "medium",
+        "desktop_content_position": "middle-center",
+        "show_text_box": false,
+        "desktop_content_alignment": "center",
+        "color_scheme": "",
+        "image_behavior": "none",
+        "mobile_content_alignment": "center",
+        "stack_images_on_mobile": false,
+        "show_text_below": false
+      }
+    },
+    "collection_list_rtNBKR": {
+      "type": "collection-list",
+      "blocks": {
+        "featured_collection_cxG8AM": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "new-arrivals-1",
+            "collection_image_alt": "shopify://shop_images/image_721353c2-57c0-4e01-983a-5183a0ee07be.jpg",
+            "collection_title_alt": "Collection"
+          }
+        },
+        "featured_collection_zq6nAF": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "all-hazel-brand",
+            "collection_image_alt": "shopify://shop_images/2F5A59D6-66D4-400E-9C62-9635A3D48802.jpg",
+            "collection_title_alt": "Collection"
+          }
+        }
+      },
+      "block_order": [
+        "featured_collection_cxG8AM",
+        "featured_collection_zq6nAF"
+      ],
+      "disabled": true,
+      "settings": {
+        "title": "",
+        "heading_size": "h1",
+        "image_ratio": "square",
+        "columns_desktop": 2,
+        "color_scheme": "",
+        "show_view_all": false,
+        "columns_mobile": "1",
+        "swipe_on_mobile": false,
+        "padding_top": 36,
+        "padding_bottom": 36
+      }
+    },
+    "rich_text_niFCNN": {
+      "type": "rich-text",
+      "blocks": {
+        "heading_tcb7mR": {
+          "type": "heading",
+          "settings": {
+            "heading": "Follow us on Instagram",
+            "heading_size": "h1"
+          }
+        },
+        "text_E4Bi4Y": {
+          "type": "text",
+          "settings": {
+            "text": "<p><a href=\"https://www.instagram.com/hazel_boutique\" target=\"_blank\" title=\"https://www.instagram.com/hazel_boutique\"><em>@hazelboutique</em></a></p>"
+          }
+        },
+        "button_abzdyQ": {
+          "type": "button",
+          "settings": {
+            "button_label": "",
+            "button_link": "",
+            "button_style_secondary": false,
+            "button_label_2": "",
+            "button_link_2": "",
+            "button_style_secondary_2": false
+          }
+        }
+      },
+      "block_order": [
+        "heading_tcb7mR",
+        "text_E4Bi4Y",
+        "button_abzdyQ"
+      ],
+      "settings": {
+        "desktop_content_position": "center",
+        "sale_banner": false,
+        "content_alignment": "center",
+        "color_scheme": "scheme-1",
+        "full_width": false,
+        "padding_top": 68,
+        "padding_bottom": 32
+      }
+    },
+    "1717348486e2c8b583": {
+      "type": "apps",
+      "blocks": {
+        "instafeed_app_block_mfaD3R": {
+          "type": "shopify://apps/instafeed/blocks/app-block/c447db20-095d-4a10-9725-b5977662c9d5",
+          "settings": {
+            "title": "",
+            "title_color": "",
+            "title_size_v2": 0,
+            "alignment": "center",
+            "instafeed_margin_top": 0,
+            "instafeed_margin_bottom": 0,
+            "instafeed_margin_sides": 0,
+            "show_instagram_link": false,
+            "link_alignment": "left",
+            "link_color": "#000000",
+            "background_color": "",
+            "feed_id": "",
+            "html_area": ""
+          }
+        }
+      },
+      "block_order": [
+        "instafeed_app_block_mfaD3R"
+      ],
+      "settings": {
+        "include_margins": true
+      }
+    },
+    "multicolumn_6tH7dk": {
+      "type": "multicolumn",
+      "blocks": {
+        "column_RWeG9A": {
+          "type": "column",
+          "settings": {
+            "image": "shopify://shop_images/book_7a4ecc6f-29c5-49f0-9668-a7d3eedf2686.png",
+            "title": "Our Story",
+            "text": "",
+            "link_label": "From Then to now",
+            "link": "shopify://pages/our-story"
+          }
+        },
+        "column_kxEd83": {
+          "type": "column",
+          "settings": {
+            "image": "shopify://shop_images/store.png",
+            "title": "Store Locations",
+            "text": "",
+            "link_label": "Visit Hazel Near You",
+            "link": "shopify://pages/store-locations"
+          }
+        },
+        "column_KVG3LH": {
+          "type": "column",
+          "settings": {
+            "image": "shopify://shop_images/email.png",
+            "title": "Customer Love",
+            "text": "",
+            "link_label": "Get in touch with email",
+            "link": "shopify://pages/contact-us"
+          }
+        },
+        "column_BhegXz": {
+          "type": "column",
+          "settings": {
+            "image": "shopify://shop_images/tape.png",
+            "title": "Size Guide",
+            "text": "",
+            "link_label": "For the perfect fit",
+            "link": "shopify://pages/sizing"
+          }
+        }
+      },
+      "block_order": [
+        "column_RWeG9A",
+        "column_kxEd83",
+        "column_KVG3LH",
+        "column_BhegXz"
+      ],
+      "custom_css": [
+        "img {height: 64px !important; width: 64px !important; padding-bottom: 0px !important;}",
+        ".media--adapt {height: 64px !important; width: 100% !important; padding-bottom: 0px !important; margin-bottom: 8px;}",
+        ".multicolumn-card__info .link {margin-top: 5px;}"
+      ],
+      "settings": {
+        "title": "",
+        "heading_size": "h1",
+        "image_width": "full",
+        "image_ratio": "adapt",
+        "columns_desktop": 4,
+        "column_alignment": "center",
+        "background_style": "none",
+        "button_label": "",
+        "button_link": "",
+        "color_scheme": "scheme-2",
+        "columns_mobile": "2",
+        "swipe_on_mobile": false,
+        "padding_top": 32,
+        "padding_bottom": 44
+      }
+    }
+  },
+  "order": [
+    "image_with_text_ePNAK8",
+    "hero_QK67RC",
+    "featured_collection",
+    "image_banner_FBBgng",
+    "collection_list_kaVGXt",
+    "featured_collection_jJRKa3",
+    "image_banner_PKB4Q8",
+    "collection_list_rtNBKR",
+    "rich_text_niFCNN",
+    "1717348486e2c8b583",
+    "multicolumn_6tH7dk"
+  ]
+}

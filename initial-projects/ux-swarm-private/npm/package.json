@@ -1,0 +1,22 @@
+{
+  "name": "ux-swarm",
+  "version": "1.1.2",
+  "description": "Synthetic UX testing",
+  "bin": {
+    "swarm": "./bin/swarm.js",
+    "ux-swarm": "./bin/swarm.js"
+  },
+  "scripts": {
+    "postinstall": "node postinstall.js"
+  },
+  "files": [
+    "bin/",
+    "postinstall.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=16"
+  },
+  "keywords": ["ux", "testing", "ai", "browser", "swarm"],
+  "license": "MIT"
+}

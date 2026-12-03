@@ -1,0 +1,51 @@
+.card {
+  border: none;
+  border-top: 1px solid var(--border);
+  padding: 16px 0px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  cursor: pointer;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+}
+
+.card:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+.topRow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.label {
+  color: var(--white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accessBadge {
+  color: var(--accent);
+margin-left: -8px;
+  flex-shrink: 0;
+}
+
+.weight {
+  color: var(--white);
+  flex-shrink: 0;
+  flex: 1;
+  text-align: right;
+}
+
+.description {
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  max-width: 588px;
+  overflow: hidden;
+}

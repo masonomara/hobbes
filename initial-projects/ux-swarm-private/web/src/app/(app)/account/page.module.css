@@ -1,0 +1,114 @@
+.page {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+}
+
+.container {
+  flex: 1;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.headerDescription {
+  margin-bottom: 16px;
+  padding-right: 136px;
+}
+
+.subtitle {
+  color: var(--white);
+}
+
+.title {
+  color: var(--white);
+  font-weight: 700;
+}
+
+.addBtn {
+  color: var(--accent);
+  background: none;
+  border: 1px solid var(--accent);
+  cursor: pointer;
+  padding: 8px 8px;
+  margin: -9px 0px;
+}
+
+.addBtn:hover {
+  color: var(--dark);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+@media (max-width: 599px) {
+  .container {
+    padding: 76px 16px 32px 16px;
+  }
+
+  .headerDescription {
+    padding-right: 0px;
+  }
+
+  .addBtn {
+    margin-top: -108px;
+  }
+}
+
+/* Account-specific */
+.divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 0 0 16px 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.sectionLabel {
+  color: var(--white);
+}
+
+.field {
+  color: var(--muted);
+}
+
+.freeRuns {
+  color: var(--muted);
+}
+
+.signOut {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  width: fit-content;
+  padding: 8px 0px;
+  margin: -8px 0px;
+  text-decoration: underline;
+    text-decoration-style: dashed;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 0.5px;
+}
+
+.signOut:hover {
+  color: var(--white);
+    text-decoration-style: solid;
+  text-decoration-color: var(--white);
+}

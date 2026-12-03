@@ -1,0 +1,7 @@
+.hint {
+  color: var(--white);
+}
+
+.error {
+  color: var(--red);
+}

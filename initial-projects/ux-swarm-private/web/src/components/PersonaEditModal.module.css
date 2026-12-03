@@ -1,0 +1,42 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: -5px;
+}
+
+.toggleField {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fieldLabel {
+  color: var(--white);
+  white-space: nowrap;
+}
+
+.toggle {
+  display: flex;
+  gap: 0px;
+}
+
+.toggleBtn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+  letter-spacing: inherit;
+}
+
+.toggleBtn:hover {
+  color: var(--white);
+}
+
+.toggleBtn.active {
+  border-color: var(--white);
+  color: var(--white);
+}

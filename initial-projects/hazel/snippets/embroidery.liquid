@@ -1,0 +1,124 @@
+{%- comment -%}
+  Renders the Custom Embroidery button, modal, and the bound line item property input.
+  Accepts:
+  - product: {Object} product object.
+  - section_id: {String} id of the product section, used to bind to the add-to-cart form.
+
+  Pause: tag a product 'embroidery-pause' to hide the button and modal while
+  keeping the rest of the build running. The Embroidery/Thread pickers stay
+  hidden and the JS keeps the Standard variant selected, so nothing is
+  chargeable. Remove the tag to resume.
+{%- endcomment -%}
+{%- liquid
+  assign product_form_id = 'product-form-' | append: section_id
+  assign max_len = settings.embroidery_max_length | default: 50
+  assign fee = settings.embroidery_price | default: 20
+  assign option_name = settings.embroidery_option_name | default: 'Embroidery'
+  assign yes_value = settings.embroidery_yes_value | default: 'Yes'
+  assign no_value = settings.embroidery_no_value | default: 'No'
+  assign thread_option_name = settings.embroidery_thread_option_name | default: 'Embroidery Thread color'
+  assign fee_money = fee | times: 100 | money
+  assign paused = false
+  if product.tags contains 'embroidery-pause'
+    assign paused = true
+  endif
+  assign color_option_name = 'Color'
+  assign display_color = product.metafields.custom.display_color
+  assign color_pairs = ''
+  for option in product.options_with_values
+    if option.name == color_option_name
+      for value in option.values
+        assign hex = value.variant.metafields.custom.hex_color
+        if hex != blank
+          assign pair = '"' | append: value | append: '":"' | append: hex | append: '"'
+          if color_pairs == ''
+            assign color_pairs = pair
+          else
+            assign color_pairs = color_pairs | append: ',' | append: pair
+          endif
+        endif
+      endfor
+    endif
+  endfor
+-%}
+{{ 'embroidery.css' | asset_url | stylesheet_tag }}
+<div
+  class="embroidery"
+  {% if paused %}
+    hidden
+  {% endif %}
+  data-embroidery
+  data-max="{{ max_len }}"
+  data-section-id="{{ section_id }}"
+  data-option-name="{{ option_name | escape }}"
+  data-yes-value="{{ yes_value | escape }}"
+  data-no-value="{{ no_value | escape }}"
+  data-thread-option-name="{{ thread_option_name | escape }}"
+  data-color-option-name="{{ color_option_name | escape }}"
+  data-display-color="{{ display_color | escape }}"
+>
+  <script type="application/json" data-embroidery-colors>{ {{ color_pairs }} }</script>
+  <input
+    type="hidden"
+    name="properties[Embroidery]"
+    id="embroidery-value-{{ section_id }}"
+    form="{{ product_form_id }}"
+    value=""
+    disabled
+    data-embroidery-field
+  >
+  <p class="embroidery__summary" data-embroidery-summary hidden>
+    Embroidery: “<span class="data-embroidery-text" data-embroidery-text></span>”
+  </p>
+  <button
+    type="button"
+    class="button button--secondary button--full-width embroidery__open"
+    data-embroidery-open
+    data-label-edit="Edit embroidery"
+  >
+    Add Custom Embroidery
+  </button>
+
+
+
+  <dialog class="embroidery__modal" data-embroidery-modal aria-label="Add custom embroidery">
+    <div class="embroidery__modal-inner">
+      <h2 class="embroidery__title">Custom embroidery</h2>
+       <span class="embroidery__fee">+{{ fee_money }}</span>
+      <div class="embroidery__preview" data-embroidery-preview>
+        <span class="embroidery__preview-text" data-embroidery-preview-text></span>
+      </div>
+      <label for="embroidery-input-{{ section_id }}" class="embroidery__label">Your text</label>
+      <div class="field">
+        <input
+          id="embroidery-input-{{ section_id }}"
+          class="field__input embroidery__input"
+          type="text"
+          placeholder="Your text"
+          maxlength="{{ max_len }}"
+          data-embroidery-input
+        >
+      </div>
+      <p class="embroidery__count"><span data-embroidery-count>0</span>/{{ max_len }}</p>
+      <div class="embroidery__thread-field" data-embroidery-thread-field hidden>
+        <label for="embroidery-thread-{{ section_id }}" class="embroidery__label">Thread color</label>
+        <div class="select">
+          <select
+            id="embroidery-thread-{{ section_id }}"
+            class="select__select embroidery__thread"
+            data-embroidery-thread
+          ></select>
+          {% render 'icon-caret' %}
+        </div>
+      </div>
+      <div class="embroidery__actions">
+
+        <button type="button" class="button button--secondary embroidery__action" data-embroidery-remove>Remove</button>
+                      <button type="button" class="button embroidery__action embroidery__save" data-embroidery-save>Save</button>
+
+      </div>
+    </div>
+  </dialog>
+</div>
+
+<script src="{{ 'embroidery.js' | asset_url }}" defer="defer"></script>

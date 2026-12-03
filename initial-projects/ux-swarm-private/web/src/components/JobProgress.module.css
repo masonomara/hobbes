@@ -1,0 +1,146 @@
+.container {
+  flex: 1;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+
+@media (max-width: 599px) {
+  .container {
+    padding: 76px 16px 32px 16px;
+  }
+}
+
+.header {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.targetLink {
+  color: var(--white);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 0.5px;
+  text-decoration-color: var(--white);
+  cursor: pointer;
+}
+
+.targetLink:hover {
+  text-decoration-style: solid;
+  text-decoration-color: var(--white);
+}
+
+.targetLink:hover {
+  text-decoration: underline;
+}
+
+.statusRow {
+  display: flex;
+  align-items: center;
+  justify-content: right;
+  gap: 16px;
+  width: fit-content;
+}
+
+.statusLabel {
+  color: var(--muted);
+}
+
+.timer {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.progressBar {
+  height: 4px;
+  background: var(--border);
+
+  position: relative;
+  flex-shrink: 0;
+  margin: 6px 0px 22px;
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.progressFill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+
+/* agent table */
+.agentGrid {
+  display: grid;
+  grid-template-columns: max-content max-content max-content 1fr;
+  column-gap: 16px;
+  row-gap: 16px;
+}
+
+.agentSlot {
+  display: contents;
+}
+
+.agentPersona {
+  white-space: nowrap;
+  color: var(--white);
+}
+
+.agentStatusBadge {
+  white-space: nowrap;
+  text-transform: capitalize;
+}
+
+.agentMeta {
+  white-space: nowrap;
+  color: var(--white);
+  font-variant-numeric: tabular-nums;
+}
+
+.agentDetail {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* waiting / pending — not yet started */
+.pending .agentStatusBadge,
+.waiting .agentStatusBadge {
+  color: var(--muted);
+}
+
+/* active / running */
+.active .agentStatusBadge {
+  color: var(--accent);
+}
+
+/* completed states */
+.completed .agentStatusBadge,
+.complete .agentStatusBadge {
+  color: var(--green);
+}
+
+.abandoned .agentStatusBadge {
+  color: var(--muted);
+}
+
+.timeout .agentStatusBadge {
+  color: var(--yellow);
+}
+
+.error .agentStatusBadge,
+.failed .agentStatusBadge {
+  color: var(--red);
+}

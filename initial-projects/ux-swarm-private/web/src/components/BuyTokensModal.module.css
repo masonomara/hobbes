@@ -1,0 +1,65 @@
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  width: 100%;
+}
+
+.card {
+  border: 1px solid var(--muted);
+  padding: 16px 16px;
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 16px;
+  cursor: pointer;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.card:hover {
+  border-color: var(--accent);
+}
+
+.cardSelected {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  justify-content: space-between;
+  width: 158px;
+}
+
+.cardTokens {
+  color: var(--white);
+  white-space: nowrap;
+}
+
+.cardUnit {
+  color: var(--white);
+  white-space: nowrap;
+}
+
+.cardBonus {
+  color: var(--white);
+}
+
+.cardPrice {
+  color: var(--white);
+}
+
+.cardRuns {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--red);
+  margin-top: 16px;
+}

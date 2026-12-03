@@ -1,0 +1,43 @@
+.workspace {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+}
+
+.leftPanel {
+  flex: 1;
+  flex-shrink: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 412px;
+  max-width: 940px;
+}
+
+.rightPanel {
+  flex: 0.75;
+  flex-shrink: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  max-width: 652px;
+}
+
+@media (max-width: 599px) {
+  .rightPanel {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    border-left: none;
+    border-top: none;
+    z-index: 50;
+    background: var(--bg);
+    padding: 0;
+    max-width: none;
+  }
+
+  .leftPanel {
+    min-width: 0px;
+  }
+}

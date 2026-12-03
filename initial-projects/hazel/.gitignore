@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Generated crawl/tool outputs
+/tmp/
+
+# macOS
+.DS_Store
+
+# Note: the Hobbes engine ignores its own secrets (tools/.psi-key) and cycle raw
+# artifacts via hobbes/.gitignore — self-contained, nothing to wire up here.

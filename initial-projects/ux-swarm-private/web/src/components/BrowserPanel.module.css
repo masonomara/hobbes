@@ -1,0 +1,44 @@
+.container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+}
+
+
+.label {
+  padding: 8px 16px;
+  color: var(--muted);
+
+  border-bottom: 1px solid var(--muted);
+  flex-shrink: 0;
+}
+
+.iframeWrapper {
+  width: 380px;
+  flex-shrink: 0;
+  overflow: hidden;
+  position: relative;
+  border: 1px solid var(--border);
+}
+
+.iframe {
+  border: none;
+  display: block;
+  transform-origin: top left;
+}
+
+.screenshot {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.hint {
+  padding: 8px 16px;
+  color: var(--muted);
+  border-top: 1px solid var(--muted);
+  flex-shrink: 0;
+}

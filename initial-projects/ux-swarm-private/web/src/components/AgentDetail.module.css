@@ -1,0 +1,126 @@
+.container {
+  flex: 1;
+  padding: 32px 16px;
+  display: flex;
+  flex-direction: column;
+  max-width: 1280px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.persona {
+  color: var(--white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+  flex: 1;
+}
+
+.badge {
+  flex-shrink: 0;
+  text-transform: capitalize;
+}
+
+.badge.completed {
+  color: var(--green);
+}
+.badge.abandoned {
+  color: var(--red);
+}
+.badge.timeout {
+  color: var(--yellow);
+}
+.badge.error {
+  color: var(--red);
+}
+
+.section {
+  padding: 16px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.section:last-child {
+  border-bottom: none;
+}
+
+.synopsis {
+  color: var(--white);
+}
+
+.screenshot {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid var(--border);
+  object-position: top;
+}
+
+.sectionLabel {
+  color: var(--white);
+}
+
+.actionList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.actionItem {
+  color: var(--white);
+  display: flex;
+  gap: 8px;
+}
+
+.actionNum {
+  flex-shrink: 0;
+}
+
+.urlList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.urlItem {
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.frictionList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.frictionItem {
+  color: var(--white);
+}
+
+.field {
+  color: var(--white);
+}
+@media (min-width: 1080px) {
+  .container {
+    padding: 32px;
+  }
+}
+
+@media (max-width: 599px) {
+  .container {
+    padding: 76px 16px 32px 16px;
+  }
+}

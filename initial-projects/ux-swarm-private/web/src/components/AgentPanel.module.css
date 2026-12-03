@@ -1,0 +1,240 @@
+.container {
+  flex: 1;
+  padding: 32px 16px;
+  display: flex;
+  flex-direction: column;
+  max-width: 1280px;
+}
+
+@media (min-width: 1080px) {
+  .container {
+    padding: 32px;
+  }
+}
+
+@media (max-width: 599px) {
+  .container {
+    padding: 76px 16px 32px 16px;
+  }
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.persona {
+  color: var(--white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+  flex: 1;
+}
+
+.badge {
+  flex-shrink: 0;
+  text-transform: capitalize;
+}
+.badge.completed {
+  color: var(--green);
+}
+.badge.abandoned {
+  color: var(--red);
+}
+.badge.timeout {
+  color: var(--yellow);
+}
+.badge.error {
+  color: var(--red);
+}
+
+.section {
+  padding: 16px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.section:last-child,
+.stepPreview:last-child {
+  border-bottom: none;
+}
+
+.synopsis {
+  color: var(--white);
+}
+
+.sectionLabel {
+  color: var(--white);
+}
+
+.actionList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.actionItem {
+  display: flex;
+  flex-direction: column;
+}
+
+.actionBtn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 8px 0;
+  display: flex;
+  gap: 8px;
+  text-align: left;
+  width: 100%;
+  font-family: inherit;
+  font-size: inherit;
+  color: var(--white);
+}
+
+.actionBtn:hover {
+  color: var(--accent);
+}
+
+.actionBtn:hover .indicator {
+  visibility: visible;
+  color: var(--accent);
+}
+
+.actionBtn.selected,
+.actionBtn.selected .actionLabel {
+  color: var(--accent);
+}
+
+.indicator {
+  flex-shrink: 0;
+  width: 12px;
+  visibility: hidden;
+  color: var(--accent);
+}
+
+.indicatorActive {
+  visibility: visible;
+  font-weight: 700;
+}
+
+.actionNum {
+  flex-shrink: 0;
+  min-width: var(--action-num-width, 2ch);
+  font-variant-numeric: tabular-nums;
+}
+
+.actionLabel {
+  flex: 1;
+}
+
+.stepFrictionList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0px 0px 0px calc(12px + 8px + var(--action-num-width, 2ch) + 8px);
+  margin-top: -8px;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stepFrictionItem {
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stepPreview {
+  border-bottom: 1px solid var(--border);
+  padding: 16px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.stepPreview * {
+  color: var(--white);
+}
+
+.stepPreviewImg {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid var(--border);
+  object-position: top;
+}
+
+.stepPreviewMissing {
+  width: 100%;
+  height: auto;
+  background: var(--border);
+}
+
+.stepPreviewAction {
+  color: var(--white);
+}
+
+.stepPreviewFrictions {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0px;
+}
+
+.stepPreviewFrictionItem {
+  margin-bottom: 16px;
+}
+
+.stepNav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.stepNavBtn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+  color: var(--muted);
+  padding: 0;
+}
+
+.stepNavBtn:hover {
+  color: var(--white);
+}
+
+.stepNavBtn:disabled {
+  color: var(--border);
+  cursor: default;
+}
+
+@media (max-width: 599px) {
+  .indicator {
+    visibility: visible;
+    color: var(--white);
+    font-weight: 700;
+  }
+  .indicatorActive {
+    color: var(--accent);
+  }
+ 
+  .actionBtn.selected,
+  .actionBtn.selected .actionNum,
+  .actionBtn.selected .actionLabel {
+    color: var(--accent);
+  }
+  .actionBtn:hover .actionNum {
+    color: var(--accent);
+  }
+  
+}

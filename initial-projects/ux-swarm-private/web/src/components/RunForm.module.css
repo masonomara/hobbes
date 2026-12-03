@@ -1,0 +1,330 @@
+.container {
+  flex: 1;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  max-width: 1280px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.title {
+  color: var(--white);
+  font-weight: 700;
+}
+
+.headerDescription {
+  margin-bottom: 16px;
+  padding-right: 180px;
+}
+
+.subtitle {
+  color: var(--white);
+}
+
+.divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 0 0 16px 0;
+}
+
+@media (max-width: 599px) {
+  .container {
+    padding: 76px 16px 32px 16px;
+  }
+
+  .headerDescription {
+    padding-right: 0;
+  }
+
+  .toggle {
+    margin-top: -108px;
+  }
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.sectionLabel {
+  color: var(--white);
+}
+
+.toggle {
+  display: flex;
+  width: fit-content;
+  margin: -9px 0;
+}
+
+.toggleBtn {
+  padding: 8px 8px;
+  color: var(--accent);
+  background: transparent;
+  border: 1px solid var(--accent);
+  cursor: pointer;
+}
+
+.toggleBtn + .toggleBtn {
+  margin-left: -1px;
+}
+
+.toggleBtn.active {
+  color: var(--bg);
+  background: var(--accent);
+}
+
+.dropzoneRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: baseline;
+  margin-bottom: 0px;
+}
+
+.removeFile {
+  background: none;
+  border: none;
+  color: var(--white);
+  cursor: pointer;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 8px;
+  padding-top: 10px;
+  margin: -8px;
+  z-index: 1;
+
+  margin-left: 0px;
+}
+
+.removeFile:hover {
+  color: var(--red);
+}
+
+.dropzoneLabel {
+  color: var(--white);
+  white-space: nowrap;
+}
+
+.dropzone {
+  border: 1px dashed var(--border);
+  padding: 0px;
+  text-align: center;
+  cursor: pointer;
+  color: var(--muted);
+  position: relative;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 588px;
+  margin-top: 7px;
+  margin-bottom: 7px;
+}
+
+.dropzone:hover,
+.dropzoneDrag {
+  border-color: var(--muted);
+  color: var(--white);
+}
+
+.dropzone input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+}
+
+.dropzoneName {
+  color: var(--white);
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: calc(100% - 64px);
+  white-space: nowrap;
+}
+
+.sliderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 588px;
+}
+
+.sliderLabel {
+  color: var(--white);
+  width: 76px;
+  flex-shrink: 0;
+}
+
+.slider {
+  flex: 1;
+  appearance: none;
+  -webkit-appearance: none;
+  height: 4px;
+  border-radius: 0px;
+  background: var(--muted);
+  outline: none;
+  cursor: pointer;
+}
+
+/* filled portion left of thumb (Chrome/Safari) */
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 0px;
+  background: transparent; /* gradient set via inline style on the element */
+}
+
+/* thumb (Chrome/Safari) */
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 1px;
+  background: var(--accent);
+  border: 2px solid var(--bg);
+  margin-top: -6px;
+  cursor: pointer;
+}
+
+.slider::-webkit-slider-thumb:hover {
+  background: var(--white);
+}
+
+/* track (Firefox) */
+.slider::-moz-range-track {
+  height: 4px;
+  border-radius: 0px;
+  background: var(--muted);
+}
+
+/* filled portion left of thumb (Firefox) */
+.slider::-moz-range-progress {
+  height: 4px;
+  border-radius: 0px;
+  background: var(--accent);
+}
+
+/* thumb (Firefox) */
+.slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 1px;
+  background: var(--accent);
+  border: 2px solid var(--bg);
+  cursor: pointer;
+}
+
+.slider::-moz-range-thumb:hover {
+  background: var(--white);
+}
+
+.sliderValue {
+  color: var(--white);
+  width: 46px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.paidValue {
+  color: var(--yellow);
+}
+
+.paidHint {
+  color: var(--yellow);
+}
+
+.paidHint a,
+.paidHint .linkBtn {
+  color: var(--yellow);
+  text-decoration: underline;
+}
+
+.estimate {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--red);
+  margin-top: -32px;
+  margin-bottom: 32px;
+}
+
+.gate {
+  color: var(--yellow);
+}
+
+.gate a,
+.gate .linkBtn {
+  color: var(--white);
+
+
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 0.5px;
+  text-decoration-color: var(--white);
+  cursor: pointer;
+}
+
+.gate a:hover,
+.gate .linkBtn:hover {
+  text-decoration-style: solid;
+  text-decoration-color: var(--accent);
+  color: var(--accent);
+}
+
+.linkBtn {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+
+.submit {
+  color: var(--accent);
+  background: none;
+  border: 1px solid var(--accent);
+  cursor: pointer;
+  padding: 8px 8px;
+  margin: -9px 0px;
+  width: 100%;
+  max-width: 588px;
+}
+
+.submit:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.submit:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+@media (max-width: 599px) {
+  .container {
+    padding: 76px 16px 32px 16px;
+  }
+  .headerDescription {
+    padding-right: 0px;
+  }
+  .toggle {
+    margin-top: -108px;
+  }
+}

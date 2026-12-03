@@ -1,0 +1,330 @@
+.product-form__input:has(select[name="options[Embroidery]"]),
+.product-form__input:has(input[name="Embroidery"]),
+.product-form__input:has(select[name="options[Embroidery Thread Color]"]),
+.product-form__input:has(input[name="Embroidery Thread Color"]) {
+    display: none;
+}
+
+.embroidery {
+    margin-top: 1rem;
+}
+
+.embroidery__summary {
+    margin: 1rem 0 0;
+    font-size: 1.4rem;
+    color: rgba(var(--color-foreground), 0.75);
+    flex: 0 0 100%;
+    padding: 0;
+    margin: -20px 0 20px 0;
+    max-width: 44rem;
+    min-width: fit-content;
+    border: none;
+    font-family: "PragmaticaCondensed";
+    text-transform: uppercase;
+    line-height: 19px !important;
+    font-size: 14px !important;
+    line-height: 19px !important;
+    color: black;
+}
+
+.data-embroidery-text {
+    text-transform: none !important;
+}
+
+.embroidery__edit {
+    display: none;
+}
+
+.embroidery__modal {
+    width: 90vw;
+    max-width: 46rem;
+    max-height: 100vh;
+    padding: 0;
+    overflow: auto;
+    color: rgb(var(--color-foreground));
+    background-color: rgb(var(--color-background));
+    border: none;
+    border-radius: 0;
+    margin-bottom: 0px;
+    margin-right: 0px;
+    margin-top: 0px;
+    height: 100vh;
+}
+
+/* Desktop: slide in from the right when the dialog opens */
+.embroidery__modal[open] {
+    animation: embroiderySlideInRight 300ms ease;
+}
+
+.embroidery__modal[open]::backdrop {
+    animation: embroideryBackdropFade 300ms ease;
+}
+
+@keyframes embroiderySlideInRight {
+    from {
+        transform: translateX(100%);
+    }
+    to {
+        transform: translateX(0);
+    }
+}
+
+@keyframes embroiderySlideInUp {
+    from {
+        transform: translateY(100%);
+    }
+    to {
+        transform: translateY(0);
+    }
+}
+
+@keyframes embroideryBackdropFade {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .embroidery__modal[open],
+    .embroidery__modal[open]::backdrop {
+        animation: none;
+    }
+}
+
+.embroidery__action {
+    display: inline-block;
+
+    padding: 1rem 2rem;
+    font-size: 16px;
+    letter-spacing: 0rem;
+    line-height: 1;
+    text-align: center;
+    transition: border var(--duration-short) ease;
+    cursor: pointer;
+    position: relative;
+    font-family: "PragmaticaCondensed";
+    letter-spacing: 0px;
+    text-transform: uppercase;
+    background-color: rgba(var(--color-foreground), 0.1);
+    border-radius: 8px;
+    height: 36px !important;
+    min-height: 36px !important;
+    max-height: 36px !important;
+    padding: 0px 12px;
+    line-height: 36px;
+    align-items: center;
+    justify-content: center;
+    min-width: 140px;
+    width: fit-content;
+    color: rgba(var(--color-foreground), 1);
+    text-align: center;
+    width: 72px;
+    transition: 150ms ease-in-out;
+}
+.embroidery__action:hover {
+    background-color: rgba(var(--color-foreground), 0.12);
+    transition: 150ms ease-in-out;
+
+    color: black;
+}
+
+.embroidery__save {
+    background-color: rgba(var(--color-foreground), 1);
+    transition: 150ms ease-in-out;
+    color: white;
+}
+.embroidery__save:hover {
+    background-color: rgba(var(--color-foreground), 0.85);
+    transition: 150ms ease-in-out;
+    color: white;
+}
+
+.embroidery__modal::backdrop {
+    background-color: rgba(0, 0, 0, 0.5);
+}
+
+.embroidery__modal-inner {
+    display: flex;
+    flex-direction: column;
+
+    padding: 40px;
+}
+
+.embroidery__title {
+    margin: 0;
+    font-family: var(--font-heading-family);
+    margin-bottom: 8px;
+    text-align: left;
+
+    margin: 0;
+    font-size: 27px !important;
+    line-height: 33px !important;
+    font-family: "PragmaticaCondensed";
+    text-transform: uppercase;
+    margin-top: 0px;
+    font-family: "Lustria" !important;
+}
+
+.embroidery__fee {
+    font-size: 20px;
+    line-height: 25px !important;
+    font-family: "PragmaticaCondensed";
+    text-transform: uppercase;
+    margin-top: 12px;
+    font-weight: 300;
+}
+
+.embroidery__preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 120px;
+    padding: 8px 16px;
+    margin-top: 24px;
+    margin-bottom: 24px;
+    border-radius: 8px;
+    overflow: hidden;
+    background-color: rgb(var(--color-background));
+    border: 1px solid rgba(var(--color-foreground), 0.1);
+}
+
+.embroidery__preview-text {
+    font-family: "Champignon";
+    font-size: clamp(64px, 12vw, 74px);
+    line-height: 1;
+    text-align: center;
+    word-break: break-word;
+    color: #1a1a1a;
+}
+
+.embroidery__label {
+    font-size: 12px;
+    font-family: "PragmaticaCondensed";
+    text-transform: uppercase;
+    line-height: 19px !important;
+    margin-bottom: 2px;
+}
+
+.embroidery__input.field__input {
+    border-bottom: 1px solid rgba(0, 0, 0, 1);
+    min-height: 32px;
+    height: 32px;
+    max-height: 32px;
+    padding: 0px 0px !important;
+}
+
+.embroidery__input.field__input:hover,
+.embroidery__input.field__input:focus {
+    border-bottom: 1px solid rgba(0, 0, 0, 1);
+}
+
+.embroidery__input::placeholder {
+    opacity: 1;
+    color: rgba(var(--color-foreground), 0.6);
+}
+
+.embroidery__thread-field {
+    margin-top: 24px;
+}
+
+.embroidery__thread-field .select::before,
+.embroidery__thread-field .select::after {
+    display: none;
+}
+
+.embroidery__thread {
+    border-radius: 0;
+    border-bottom: 1px solid rgba(0, 0, 0, 1);
+    font-size: 1.6rem;
+    color: black;
+    padding: 0px 0px !important;
+    min-height: 32px;
+    height: 32px;
+    max-height: 32px;
+}
+
+.embroidery__thread:hover,
+.embroidery__thread:focus {
+    border-bottom: 1px solid rgba(0, 0, 0, 1);
+    box-shadow: none !important;
+}
+
+.embroidery__count {
+    margin: 0;
+    font-size: 1.2rem;
+    text-align: right;
+    font-family: "PragmaticaCondensed";
+    height: 22px;
+
+    margin-top: 0px;
+    margin-bottom: -22px;
+    color: rgba(0, 0, 0, 0.5);
+}
+
+.embroidery__actions {
+    display: flex;
+    gap: 8px;
+    flex-direction: row;
+    justify-content: flex-start;
+    margin-top: 40px;
+}
+
+.embroidery__open {
+    font-size: 16px;
+    font-family: "PragmaticaCondensed";
+    text-transform: uppercase;
+    line-height: 100%;
+    height: 46px;
+    border-radius: 16px;
+    color: rgb(var(--color-foreground));
+    background-color: rgba(var(--color-foreground), 0.05);
+    margin-bottom: -24px;
+    transition: 150ms ease-in-out;
+}
+@media screen and (min-width: 750px) {
+    .embroidery__open {
+        max-width: 44rem;
+    }
+}
+.embroidery__open:hover {
+    background-color: rgba(var(--color-foreground), 0.13);
+    transition: 150ms ease-in-out;
+}
+
+@media screen and (max-width: 480px) {
+    .embroidery__modal {
+        width: 100vw;
+        margin-top: auto;
+        margin-bottom: 0px;
+        border-radius: 16px;
+        border-bottom-right-radius: 0px;
+        border-bottom-left-radius: 0px;
+        height: fit-content;
+    }
+
+    .embroidery__modal[open] {
+        animation: embroiderySlideInUp 300ms ease;
+    }
+
+    .embroidery__modal-inner {
+        padding: 24px;
+        padding-top: 32px;
+        padding-bottom: 32px;
+    }
+
+    .embroidery__actions {
+        flex-direction: column-reverse;
+    }
+
+    .embroidery__actions .button {
+        width: 100%;
+    }
+
+    .embroidery__title {
+        font-size: 21px !important;
+        line-height: 26px !important;
+    }
+}

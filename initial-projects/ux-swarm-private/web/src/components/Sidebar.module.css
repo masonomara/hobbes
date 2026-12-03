@@ -1,0 +1,264 @@
+.sidebar {
+  width: 260px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--bg);
+}
+
+.hamburger {
+  display: none;
+}
+
+.goBack {
+  display: none;
+}
+
+.backdrop {
+  display: none;
+}
+
+@media (max-width: 599px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    z-index: 100;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+  }
+
+  .open {
+    transform: translateX(0);
+  }
+
+  .hamburger {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: fixed;
+    top: 16px;
+    left: 12px;
+    z-index: 99;
+    width: 36px;
+    height: 36px;
+    background: var(--bg);
+    border: 1px solid var(--muted);
+    color: var(--white);
+    cursor: pointer;
+    font-size: 18px;
+    padding-bottom: 3px;
+  }
+
+  .goBack {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: fixed;
+    top: 16px;
+    left: 12px;
+    z-index: 99;
+    width: 36px;
+    height: 36px;
+    background: var(--bg);
+    border: 1px solid var(--muted);
+    color: var(--white);
+    cursor: pointer;
+    font-size: 11px;
+    padding-bottom: 0px;
+  }
+
+  .hidden {
+    display: none;
+  }
+
+  .backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 98;
+  }
+}
+
+.header {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.logo {
+  width: 220px;
+  aspect-ratio: 346/88;
+  height: auto;
+  margin-left: 2px;
+}
+
+.newRun {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 0px;
+  border: 1px solid var(--muted);
+  color: var(--white);
+  cursor: pointer;
+  background: none;
+  width: 100%;
+  font: inherit;
+}
+
+.newRun:hover {
+  color: var(--dark);
+  background-color: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+.jobList {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 0;
+  border-top: 1px solid transparent;
+  transition: border-color 0.15s ease;
+}
+
+.jobListScrolled {
+  border-top-color: var(--border);
+}
+
+.jobItem {
+  display: flex;
+  align-items: center;
+  padding: 8px 0px;
+  cursor: pointer;
+  margin: 0px 16px;
+}
+
+.indicator {
+  flex-shrink: 0;
+  visibility: hidden;
+  color: var(--accent);
+}
+
+.jobMeta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: calc(100% - 16px);
+}
+
+.jobMode {
+  color: var(--white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jobTime {
+  color: var(--muted);
+  white-space: nowrap;
+  width: fit-content;
+}
+
+/* hover */
+.jobItem:hover .indicator {
+  visibility: visible;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.jobItem:hover .jobMode {
+  color: var(--accent);
+}
+
+/* active */
+.active .indicator {
+  visibility: visible;
+  font-weight: 700;
+}
+
+.active .jobMode {
+  color: var(--accent);
+}
+
+.bottomNav {
+  border-top: 1px solid var(--border);
+  padding: 8px 16px;
+  display: flex;
+  flex-direction: column;
+}
+
+.navLink {
+  display: flex;
+  align-items: center;
+  padding: 8px 0px;
+  color: var(--white);
+}
+
+.navLink:hover {
+  color: var(--accent);
+}
+
+.navLink:hover .indicator {
+  visibility: visible;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.navLinkActive {
+  color: var(--accent);
+}
+
+.navLinkActive .indicator {
+  visibility: visible;
+  font-weight: 700;
+}
+
+.navLinkActive:hover {
+  color: var(--accent);
+}
+
+.balance {
+  color: var(--accent);
+  margin-left: auto;
+}
+
+.tokenBalance {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: inherit;
+  margin-left: 16px;
+  flex: 1;
+  text-align: right;
+}
+
+.tokenBalance:hover {
+  color: var(--white);
+}
+
+.freePlan {
+  color: var(--muted);
+  white-space: nowrap;
+  margin-left: 16px;
+  flex: 1;
+  text-align: right;
+}
+
+@media (max-width: 599px) {
+  .indicator {
+    visibility: visible;
+    color: var(--white);
+    font-weight: 700;
+  }
+
+  .active .indicator,
+  .navLinkActive .indicator {
+    color: var(--accent);
+  }
+}

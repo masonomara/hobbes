@@ -1,0 +1,304 @@
+.container {
+  flex: 1;
+  padding: 32px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1280px;
+}
+
+@media (min-width: 1080px) {
+  .container {
+    padding: 32px;
+  }
+}
+
+@media (max-width: 599px) {
+  .container {
+    padding: 76px 16px 32px 16px;
+  }
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.headerTop {
+  display: flex;
+  flex-direction: column;
+  align-items: flext-start;
+  justify-content: flex-start;
+  gap: 16px;
+}
+
+.target {
+  color: var(--white);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 0.5px;
+  text-decoration-color: var(--white);
+  cursor: pointer;
+}
+
+.target:hover {
+  text-decoration-style: solid;
+  text-decoration-color: var(--white);
+}
+
+.task {
+  color: var(--white);
+}
+
+.statsBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 0px;
+  margin-bottom: 16px;
+}
+
+.statLine {
+  color: var(--white);
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.stepsLine {
+  color: var(--white);
+  margin-top: 16px;
+}
+
+.dimText {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+    padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.statsSection {
+  display: flex;
+  flex-direction: column;
+  gap: 0px;
+  padding-left: 0px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sectionLabel {
+  color: var(--white);
+}
+
+.expandToggle {
+  color: var(--muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+  align-self: flex-start;
+}
+
+.expandToggle:hover {
+  color: var(--white);
+}
+
+.personaRow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: 588px;
+}
+
+.personaLabel {
+  color: var(--white);
+  width: 100px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.personaCount {
+  color: var(--muted);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.personaBarWrap {
+  flex: 1;
+  height: 6px;
+  background: var(--border);
+}
+
+.personaBarFill {
+  height: 100%;
+  background: var(--white);
+}
+
+.personaRate {
+  color: var(--white);
+  width: 32px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.frictionList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.frictionItem {
+  color: var(--white);
+  display: flex;
+  gap: 8px;
+  margin-left: 16px;
+}
+.frictionItem:last-child {
+  margin-bottom: 0;
+}
+
+.frictionNum {
+  color: var(--white);
+  flex-shrink: 0;
+  width: 16px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.agentList {
+  display: flex;
+  flex-direction: column;
+  gap: 0px;
+  margin-top: -8px;
+  margin-bottom: -8px;
+}
+
+.agentRow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0px;
+  cursor: pointer;
+}
+
+.agentRow:hover .indicator {
+  visibility: visible;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.agentRow:hover .agentPersona {
+  color: var(--accent);
+}
+
+.agentRow.selected .indicator {
+  visibility: visible;
+}
+
+.agentRow.selected .agentPersona {
+  color: var(--accent);
+}
+
+.indicator {
+  flex-shrink: 0;
+  visibility: hidden;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.agentIndex {
+  color: var(--muted);
+  width: 24px;
+  flex-shrink: 0;
+}
+
+.agentPersona {
+  color: var(--white);
+  flex-shrink: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-left: -8px;
+}
+
+.agentSteps {
+  color: var(--white);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.agentSynopsis {
+  color: var(--muted);
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.badge {
+  flex-shrink: 0;
+}
+
+.badge.completed {
+  color: var(--green);
+}
+
+.badge.abandoned {
+  color: var(--red);
+}
+
+.badge.timeout {
+  color: var(--yellow);
+}
+
+.badge.error {
+  color: var(--red);
+}
+
+.metaFooter {
+  display: flex;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+
+@media (max-width: 599px) {
+  .indicator {
+    visibility: visible;
+    color: var(--white);
+    font-weight: 700;
+  }
+
+  .agentRow.selected .indicator {
+    color: var(--accent);
+  }
+
+
+}

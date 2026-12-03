@@ -1,0 +1,49 @@
+.field {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  align-items: baseline;
+  max-width: 588px;
+  margin-bottom: -5px;
+  margin-top: -4px;
+}
+
+.label {
+  color: var(--white);
+  white-space: nowrap;
+
+}
+
+.input {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  color: var(--white);
+  padding: 2px 0 1px;
+  margin: 2px 0 3px;
+  width: 100%;
+  font-family: inherit;
+  font-size: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+}
+.input::placeholder {
+  color: var(--muted);
+}
+
+.input:focus {
+  outline: none;
+  border-bottom-color: var(--muted);
+}
+
+.textarea {
+  resize: none;
+}
+
+.textareaField {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: baseline;
+  max-width: 588px;
+}

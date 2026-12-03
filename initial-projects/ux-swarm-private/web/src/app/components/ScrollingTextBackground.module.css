@@ -1,0 +1,61 @@
+.background {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  width: fit-content;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  gap: clamp(10px, 1vw, 12px);
+  justify-content: center;
+}
+
+.column {
+  width: clamp(126px, 17vw, 152px);
+  min-width: 0;
+}
+
+.inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.up .inner {
+  animation: scrollUp var(--duration, 30s) linear
+    var(--delay, 0s) infinite;
+}
+
+.down .inner {
+  animation: scrollDown var(--duration, 30s) linear
+    var(--delay, 0s) infinite;
+}
+
+.block {
+  display: block;
+  width: 100%;
+  height: auto;
+  /* Reserve space before the SVG loads to avoid layout shift (CLS). */
+  aspect-ratio: 152 / 195;
+  padding: 0;
+  opacity: 0.4;
+  margin:   clamp(-10px, 1vw, -12px) 0px;
+}
+
+@keyframes scrollUp {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-50%);
+  }
+}
+
+@keyframes scrollDown {
+  from {
+    transform: translateY(-50%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
