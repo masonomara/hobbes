@@ -1,4 +1,6 @@
-import { exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { getAgentByName } from "agents";
 import { describe, expect, it } from "vitest";
 import { addMember, seedSite, seedUser } from "./seed";
 
@@ -50,5 +52,11 @@ describe("membership check", () => {
       );
       expect(res.status).toBe(403);
     }
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    // Reading wakes the agent and creates its schema; the rejected POSTs must have left no run.
+    const count = await runInDurableObject(stub, (_agent, state) =>
+      state.storage.sql.exec("SELECT count(*) AS n FROM analysis_runs").one().n,
+    );
+    expect(count).toBe(0);
   });
 });

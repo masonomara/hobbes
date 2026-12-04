@@ -124,6 +124,6 @@ describe("per-site migrations", () => {
     const after = await runInDurableObject(stub, read);
     expect(after.tables).toBe(1);
     expect(after.version).toHaveLength(1);
-    expect(after.version[0]!.version).toBeGreaterThanOrEqual(1);
+    expect(after.version[0]!.version).toBe(1);
   });
 });

@@ -310,27 +310,27 @@ From Business Rules (`01-goal.md` line 348): **Every limit is enforced server-si
 ### Tests (`npm test`, all in the Workers runtime)
 
 `test/auth.test.ts`, through `SELF.fetch`:
-- [ ] No cookie → `401`. Unknown token → `401`. Expired session → `401`.
-- [ ] Valid session, not a member of the site → `404`, for both `/api/sites/:id` and `/agents/site-agent/:id`.
-- [ ] Each of `owner`, `member`, `operator` → `200` on `GET /api/sites/:id`.
-- [ ] `POST /api/sites/:id/analyses` with a wrong or missing `Origin` → `403`, and no run is created.
-- [ ] Any other agent path (`/agents/other/:id`) → `404`.
+- [x] No cookie → `401`. Unknown token → `401`. Expired session → `401`.
+- [x] Valid session, not a member of the site → `404`, for both `/api/sites/:id` and `/agents/site-agent/:id`.
+- [x] Each of `owner`, `member`, `operator` → `200` on `GET /api/sites/:id`.
+- [x] `POST /api/sites/:id/analyses` with a wrong or missing `Origin` → `403`, and no run is created.
+- [x] Any other agent path (`/agents/other/:id`) → `404`.
 
 `test/agent.test.ts`:
-- [ ] A member's WebSocket upgrade returns `101` and the first message carries the current state.
-- [ ] A state update sent by that client is rejected, and the stored state is unchanged.
-- [ ] A second `POST …/analyses` while a run is active → `409` with the same run ID.
-- [ ] Waking an agent twice applies each migration once (`hobbes_schema.version` equals `MIGRATIONS.length`, and the table exists once).
+- [x] A member's WebSocket upgrade returns `101` and the agent sends its current state (after the identity message).
+- [x] A state update sent by that client is rejected, and the stored state is unchanged.
+- [x] A second `POST …/analyses` while a run is active → `409` with the same run ID.
+- [x] Waking an agent twice applies each migration once (`hobbes_schema.version` equals `MIGRATIONS.length`, and the table exists once).
 
 `test/workflow.test.ts`, with `introspectWorkflowInstance`:
-- [ ] `measure` mocked to succeed → run ends `complete`, agent state shows `complete`, and `sites.latest_run_at` is set in D1.
-- [ ] `measure` unmocked → run ends `failed` with "Measurement is not available yet", and a new run can then start.
+- [x] `measure` mocked to succeed → run ends `complete`, agent state shows `complete`, and `sites.latest_run_at` is set in D1.
+- [x] `measure` unmocked → run ends `failed` with "Measurement is not available yet", and a new run can then start.
 
 ### Commands
 
-- [ ] `npm run typecheck` (`wrangler types && tsc --noEmit`) passes.
-- [ ] `npm test` passes.
-- [ ] Local smoke test: `npm run db:migrate:local`, seed one user, session, site, and membership with `wrangler d1 execute hobbes --local --command "…"`, run `npm run dev`, then `curl -H "Cookie: __Host-session=<token>" localhost:8787/api/sites/<id>` returns the site, and the same request with another site's ID returns `404`.
+- [x] `npm run typecheck` (`wrangler types && tsc --noEmit`) passes.
+- [x] `npm test` passes.
+- [x] Local smoke test: `npm run db:migrate:local`, seed one user, session, site, and membership with `wrangler d1 execute hobbes --local --command "…"`, run `npm run dev`, then `curl -H "Cookie: __Host-session=<token>" localhost:8787/api/sites/<id>` returns the site, and the same request with another site's ID returns `404`.
 
 ## Risks
 
@@ -366,6 +366,6 @@ From Business Rules (`01-goal.md` line 348): **Every limit is enforced server-si
 - [x] Write `src/analysis-workflow.ts`; finish `markRun`'s D1 summary write, until the workflow tests pass
 
 ### Phase 5: Check and hand off
-- [ ] `npm run typecheck` and `npm test` pass
-- [ ] Local smoke test from Verification passes
-- [ ] List the remote setup for you to run when you choose to deploy: `wrangler d1 create hobbes` (put its ID in `wrangler.jsonc`), `wrangler r2 bucket create hobbes-files`, `wrangler d1 migrations apply hobbes --remote`, set `APP_ORIGIN`, `wrangler deploy`
+- [x] `npm run typecheck` and `npm test` pass
+- [x] Local smoke test from Verification passes
+- [x] List the remote setup for you to run when you choose to deploy: `wrangler d1 create hobbes` (put its ID in `wrangler.jsonc`), `wrangler r2 bucket create hobbes-files`, `wrangler d1 migrations apply hobbes --remote`, set `APP_ORIGIN`, `wrangler deploy`
