@@ -61,6 +61,16 @@ describe("agent routing", () => {
     expect(res.status).not.toBe(403);
   });
 
+  it("returns 403 with a wrong Origin whatever the Upgrade header's casing", async () => {
+    const { siteId, cookie } = await ownerOfNewSite();
+    const res = await exports.default.fetch(
+      new Request(`http://example.com/agents/site-agent/${siteId}`, {
+        headers: { Upgrade: "WebSocket", Cookie: cookie, Origin: "https://evil.example" },
+      }),
+    );
+    expect(res.status).toBe(403);
+  });
+
   it("returns 403 on the agent route with a wrong Origin", async () => {
     const { siteId, cookie } = await ownerOfNewSite();
     const res = await exports.default.fetch(
