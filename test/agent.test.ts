@@ -133,6 +133,27 @@ describe("workflow start failure", () => {
   });
 });
 
+describe("markRun", () => {
+  it("ignores a repeat for an older run once a newer run is live", async () => {
+    const { siteId } = await ownerOfNewSite();
+    await env.DB.prepare("UPDATE sites SET latest_run_at = 'newer' WHERE id = ?").bind(siteId).run();
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    const state = await runInDurableObject(stub, async (agent: SiteAgent, ctx) => {
+      ctx.storage.sql.exec(
+        `INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at, finished_at, error)
+         VALUES ('old', 'manual', 'failed', 'p/', 't0', 't1', 'boom'),
+                ('live', 'manual', 'running', 'p/', 't2', NULL, NULL)`,
+      );
+      agent.setState({ run: { id: "live", status: "running", startedAt: "t2", finishedAt: null, error: null } });
+      await agent.markRun("old", "failed", "boom");
+      return agent.state;
+    });
+    expect(state.run).toMatchObject({ id: "live", status: "running" });
+    const site = await env.DB.prepare("SELECT latest_run_at AS at FROM sites WHERE id = ?").bind(siteId).first<{ at: string }>();
+    expect(site?.at).toBe("newer");
+  });
+});
+
 describe("per-site migrations", () => {
   it("applies each migration once across wake-ups", async () => {
     const { siteId } = await ownerOfNewSite();

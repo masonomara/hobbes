@@ -87,6 +87,8 @@ export class SiteAgent extends Agent<Env, SiteState> {
       this.sql`UPDATE analysis_runs SET status = ${status}, error = ${error}, finished_at = ${finishedAt} WHERE id = ${runId}`;
       current = { ...row, status, error, finished_at: finishedAt };
     }
+    // A retried step for an older run must not overwrite the live run's state or the D1 summary.
+    if (this.state.run?.id !== runId) return;
     this.setState({
       run: {
         id: current.id,
