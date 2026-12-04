@@ -58,6 +58,8 @@ At review time, `npm run typecheck` passes and `npm test` passes (3 files, 18 te
     - The plan's mitigation was "one `vars` value per wrangler environment" (`05` line 345). What shipped is a CLI override instead of an `env` block.
     - Files: `wrangler.jsonc`, `package.json`
     - Check: local smoke test: `npm run dev`, then `POST …/analyses` with `Origin: http://localhost:8787` returns 202
+    - Result: the smoke test passes through the same `--var APP_ORIGIN:…` mechanism, with the dev server on port 8788 because something else (`caveman-p`, PID 1406) holds port 8787 on this machine. `GET /api/sites/s1` → 200, an unknown site → 404, `POST …/analyses` with the matching Origin → 202 and the run ends `failed` ("Measurement is not available yet"), `POST` with the production Origin → 403, and the following `GET` shows `latestRunAt` set. I didn't run `npm run dev` itself, so the 8787 default is still untried.
+    - Question: the config points at production and tests run with the production origin. Do you want that left as is, or moved into a wrangler `env` block (which means redeclaring every binding there and deploying with `--env`)? I changed nothing.
 
 11. [ ] **A Stop hook was added in the same branch.** `.claude/hooks/stop-checks.sh` and `.claude/settings.json` (commit `fb11f9f`) are repo tooling, not part of the feature. Two consequences: the hook runs `wrangler types` on every stop, which rewrites `worker-configuration.d.ts` (`stop-checks.sh:15-16` through the `typecheck` script), and it runs a `lint` script that doesn't exist. `--if-present` silently skips the missing script.
     - Files: `.claude/hooks/stop-checks.sh`
