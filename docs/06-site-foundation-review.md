@@ -51,7 +51,7 @@ At review time, `npm run typecheck` passes and `npm test` passes (3 files, 18 te
 
 ### Changes outside the plan
 
-10. [ ] **Remote config is committed, though the plan kept everything local.** Commits `409aee5` and `861b124` set the real D1 ID (`wrangler.jsonc:15`) and the production origin `APP_ORIGIN = https://hobbes.mason-omara.workers.dev` (`wrangler.jsonc:9`). The plan left both for you to do at deploy time (`05` lines 71, 104, 113, 371). Side effects:
+10. [x] **Remote config is committed, though the plan kept everything local.** Commits `409aee5` and `861b124` set the real D1 ID (`wrangler.jsonc:15`) and the production origin `APP_ORIGIN = https://hobbes.mason-omara.workers.dev` (`wrangler.jsonc:9`). The plan left both for you to do at deploy time (`05` lines 71, 104, 113, 371). Side effects:
     - Local dev now depends on `--var APP_ORIGIN:http://localhost:8787` in `package.json:6`. Wrangler splits on the first `:` and rejoins the rest, so the value parses correctly. But the Phase 5 smoke test ran before this change and used only `GET`s, so no one has checked a local `POST` under the new script.
     - Tests now run with the production origin (`test/agent.test.ts:19` reads `env.APP_ORIGIN`). They pass, but they no longer match local dev.
     - `worker-configuration.d.ts:7` types `APP_ORIGIN` as the literal production URL.
@@ -59,7 +59,7 @@ At review time, `npm run typecheck` passes and `npm test` passes (3 files, 18 te
     - Files: `wrangler.jsonc`, `package.json`
     - Check: local smoke test: `npm run dev`, then `POST …/analyses` with `Origin: http://localhost:8787` returns 202
     - Result: the smoke test passes through the same `--var APP_ORIGIN:…` mechanism, with the dev server on port 8788 because something else (`caveman-p`, PID 1406) holds port 8787 on this machine. `GET /api/sites/s1` → 200, an unknown site → 404, `POST …/analyses` with the matching Origin → 202 and the run ends `failed` ("Measurement is not available yet"), `POST` with the production Origin → 403, and the following `GET` shows `latestRunAt` set. I didn't run `npm run dev` itself, so the 8787 default is still untried.
-    - Question: the config points at production and tests run with the production origin. Do you want that left as is, or moved into a wrangler `env` block (which means redeclaring every binding there and deploying with `--env`)? I changed nothing.
+    - Decision: keep the production `APP_ORIGIN` at the top level of `wrangler.jsonc`; revisit with a staging environment. Dev now runs on port 8790 (`package.json:6`: `wrangler dev --port 8790 --var APP_ORIGIN:http://localhost:8790`) because the Claude Code proxy holds 8787. `npm run dev` itself was run: `GET` → 200, `POST` with Origin `http://localhost:8790` → 202, with `http://localhost:8787` → 403.
 
 11. [x] **A Stop hook was added in the same branch.** `.claude/hooks/stop-checks.sh` and `.claude/settings.json` (commit `fb11f9f`) are repo tooling, not part of the feature. Two consequences: the hook runs `wrangler types` on every stop, which rewrites `worker-configuration.d.ts` (`stop-checks.sh:15-16` through the `typecheck` script), and it runs a `lint` script that doesn't exist. `--if-present` silently skips the missing script.
     - Files: `.claude/hooks/stop-checks.sh`

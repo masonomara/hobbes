@@ -311,7 +311,7 @@ The snippets above are the plan. The code departs from them as follows; the code
 - **Workflow start failure.** If `runWorkflow` throws, `startAnalysis` marks the run `failed` and rethrows, so a run that never started can't block the site.
 - **Error text (`src/analysis-workflow.ts`).** The `fail` step strips the runtime's leading `XxxError: ` before storing the message.
 - **Exports.** `MIGRATIONS` is exported so the migration test can compare against its length.
-- **Config.** `.gitignore` also lists `.DS_Store`. `tsconfig.json` also includes `vitest.config.ts`. `wrangler.jsonc` holds the real D1 ID and the production `APP_ORIGIN`, and `npm run dev` overrides the origin with `--var`. Tests run with the production origin.
+- **Config.** `.gitignore` also lists `.DS_Store`. `tsconfig.json` also includes `vitest.config.ts`. `wrangler.jsonc` holds the real D1 ID and the production `APP_ORIGIN`, and `npm run dev` serves on port 8790 and overrides the origin to match with `--var` (8787 is taken by the Claude Code proxy on the author's machine). Tests run with the production origin.
 - **Repo tooling.** A Stop hook (`.claude/hooks/stop-checks.sh`, `.claude/settings.json`) runs `typecheck` and `lint` when Claude stops. There is no `lint` script yet, so it is skipped.
 
 ## Verification
@@ -345,7 +345,7 @@ From Business Rules (`01-goal.md` line 348): **Every limit is enforced server-si
 
 - [x] `npm run typecheck` (`wrangler types && tsc --noEmit`) passes.
 - [x] `npm test` passes.
-- [x] Local smoke test: `npm run db:migrate:local`, seed one user, session, site, and membership with `wrangler d1 execute hobbes --local --command "…"`, run `npm run dev`, then `curl -H "Cookie: __Host-session=<token>" localhost:8787/api/sites/<id>` returns the site, and the same request with another site's ID returns `404`.
+- [x] Local smoke test: `npm run db:migrate:local`, seed one user, session, site, and membership with `wrangler d1 execute hobbes --local --command "…"`, run `npm run dev`, then `curl -H "Cookie: __Host-session=<token>" localhost:8790/api/sites/<id>` returns the site, and the same request with another site's ID returns `404`.
 
 ## Risks
 

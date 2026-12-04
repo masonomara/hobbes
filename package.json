@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --var APP_ORIGIN:http://localhost:8787",
+    "dev": "wrangler dev --port 8790 --var APP_ORIGIN:http://localhost:8790",
     "types": "wrangler types",
     "typecheck": "wrangler types && tsc --noEmit",
     "test": "vitest run",
