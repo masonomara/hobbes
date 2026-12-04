@@ -6,7 +6,7 @@
 		"nodejs_compat"
 	],
 	"vars": {
-		"APP_ORIGIN": "http://localhost:8787"
+		"APP_ORIGIN": "https://hobbes.mason-omara.workers.dev"
 	},
 	"d1_databases": [
 		{
