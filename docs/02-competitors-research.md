@@ -1,5 +1,9 @@
 # Competitors Research
 
+[NOTE: I want this to be as perfect as linear’s website or apple notes. Simple purpose, simple design, simple architecture, simple implementation.  Every decision should elevate the user experience (UX), the developer experience (DX), and agent experience (AX) at once, without breaking anything]
+
+[NOTE: always think about what the competitors do well, what we can steal from the, what we can do better, apply to technical build and development thinking and to UX, DX, and AX design and flows.]
+
 Researched 2026-12-03 against `01-goal.md`. No extra focus was given.
 
 Labels:
@@ -11,7 +15,9 @@ Labels:
 
 **Build Hobbes as a PR bot for site quality, like Renovate is for dependencies, not as a monitoring dashboard or a runtime optimizer.** Every product here owns one piece of the loop. None I found owns all of it: measure the live site → group the findings → open a small PR that passes checks → measure the preview → deploy → re-measure. The full loop is the product. Each piece alone is commoditized or free.
 
-1. **The gap is real but narrow (inferred).** GitHub's accessibility scanner already goes scan → issue → Copilot PR, for free, but only for accessibility, with DIY setup and no before/after. Sentry Seer already goes runtime error → root cause → PR. DebugBear measures and writes prompts for your own agent, but fixes nothing. Hyperspeed and accessiBe "fix" sites with runtime injection, not source changes. I found no product that does the full measure → fix → preview → deploy loop (one extended search turned up only hand-run agent PRs).
+[NOTE: I dig this idea, elts mvoe forward with this]
+
+1. **The gap is real but narrow (inferred).** GitHub's accessibility scanner already goes scan → issue → Copilot PR, for free, but only for accessibility, with DIY setup and no before/after. Sentry Seer already goes runtime error → root cause → PR. DebugBear measures and writes prompts for your own agent, but fixes nothing. Hyperspeed and accessiBe "fix" sites with runtime injection, not source changes. I found no product that does the full measure → fix → preview → deploy loop (one extended search turned up only hand-run agent PRs). [NOTE: lean into our value adds over the competition]
 2. **Copy from Renovate and Seer, which are proven:**
    - Grouped, scheduled PRs.
    - One persistent list of pending work, with checkboxes to trigger a fix.
@@ -187,17 +193,17 @@ Labels:
 ## What this means for the build
 
 **Technical**
-- Keep measurement Hobbes-owned. It is the part no fix-only competitor has, and the before/after proof depends on it.
-- Pipeline shape: fixability gate → research (read-only) → plan → implement → checks → capped CI retry → PR. Include a high-risk pattern exclusion list and a complexity threshold that switches to guidance-only mode.
+- Keep measurement Hobbes-owned. It is the part no fix-only competitor has, and the before/after proof depends on it. [NOTE: this is a strong finding]
+- Pipeline shape: fixability gate → research (read-only) → plan → implement → checks → capped CI retry → PR. Include a high-risk pattern exclusion list and a complexity threshold that switches to guidance-only mode. [NOTE: this is a strong finding]
 - Findings need stable IDs, dedupe, reopen-on-regression, and a persistent dismissed state.
 - Metered fixes need a wallet or allowance with a hard spend cap set by the user.
 - Use `auth_context`-style storage state for logged-in pages, in both scans and UX Swarm.
 
 **UX**
-- URL → scorecard first, as fast as Hyperspeed's install moment.
+- URL → scorecard first, as fast as Hyperspeed's install moment. [NOTE: great goal]
 - A findings list with checkboxes, plus "Fix selected" and "Won't fix".
 - An optional stop stage per site (root cause / plan / PR), defaulting to PR.
-- Show automated coverage beside the manual-review list. Never say "compliant".
+- Show automated coverage beside the manual-review list. Never say "compliant". [NOTE: NEVER SAY COMPLIANT]
 
 **DX**
 - One App install, nothing added to the repo. Grouped, small PRs with a confidence block (preview before/after, checks passed).
@@ -242,3 +248,5 @@ Labels:
 | H5 | A per-finding prompt export (DebugBear-style) is table stakes and doesn't cannibalize Hobbes fixes | 45% | Free users who export prompts and never upgrade, versus exports that lead to paid fixes |
 | H6 | The `<Hobbes />` error feed should stay a bug-path input, not grow into a Sentry competitor | 70% | Customers asking to drop Sentry for Hobbes |
 | H7 | Lighthouse Agentic Browsing becomes a selling point ("agent-ready site") in 2027 | 30% | Whether the category leaves experimental status and PSI adopts it |
+
+[NOTE: further scrutizine the confidence intervals]
