@@ -343,9 +343,9 @@ Chrome for Testing ships only for linux x64, so the image is `linux/amd64`, whic
 ## Checklist
 
 ### Phase 1: Image and Lighthouse runner
-- [ ] Write `measure/package.json` with exact pins and generate `package-lock.json` with `npm install` inside `measure/`
-- [ ] Write `measure/lab.mjs` and the `Dockerfile` (base digest, Chrome, SiteOne checksum, `versions.json`)
-- [ ] Build the image; run `node lab.mjs lighthouse https://example.com/ mobile` and `… axe …` inside it; confirm the `lab.mjs` assumptions in Risks
+- [x] Write `measure/package.json` with exact pins and generate `package-lock.json` with `npm install` inside `measure/`
+- [x] Write `measure/lab.mjs` and the `Dockerfile` (base digest, Chrome, SiteOne checksum, `versions.json`)
+- [x] Build the image; run `node lab.mjs lighthouse https://example.com/ mobile` and `… axe …` inside it; confirm the `lab.mjs` assumptions in Risks *(confirmed on example.com: the page stays on the audited URL, so title and HTML are the scored page's; axe ran against it and reports axe-core 4.14.1; Lighthouse 13.7.0, Chrome 158. The `Dockerfile` has no `--platform` on `FROM` because Docker warns on a constant there. Build with `docker build --platform linux/amd64`.)*
 
 ### Phase 2: Port the tools
 - [ ] Copy `config.py`, `psi.py`, `seo.py`, and `crawl.py` from `reference-projects/hazel/hobbes/tools/` into `measure/hobbes/tools/`, unedited, in their own commit
