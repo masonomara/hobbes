@@ -260,3 +260,30 @@ describe("per-site migrations", () => {
     expect(after.version[0]!.version).toBe(MIGRATIONS.length);
   });
 });
+
+describe("expired sessions", () => {
+  it("closes a socket whose session has expired at the next broadcast, before sending it", async () => {
+    await using _introspector = await mockMeasure();
+    const siteId = await seedSite();
+    const watcher = await seedUser(`watcher-${siteId}@example.com`, {
+      expiresAt: new Date(Date.now() + 1_500).toISOString(),
+    });
+    await addMember(siteId, watcher.userId, "member");
+    const owner = await seedUser(`${siteId}@example.com`);
+    await addMember(siteId, owner.userId, "owner");
+
+    const ws = (await connect(siteId, watcher.cookie)).webSocket!;
+    const runs: unknown[] = [];
+    const closed = new Promise<number>((resolve) => ws.addEventListener("close", (e) => resolve(e.code)));
+    ws.addEventListener("message", (e) => {
+      const message = JSON.parse(String(e.data)) as Message & { state?: { run: unknown } };
+      if (message.type === "cf_agent_state") runs.push(message.state?.run);
+    });
+    ws.accept();
+
+    await new Promise((r) => setTimeout(r, 1_600));
+    expect((await post(siteId, owner.cookie)).status).toBe(202);
+    expect(await closed).toBe(4001);
+    expect(runs).toEqual([null]);
+  });
+});

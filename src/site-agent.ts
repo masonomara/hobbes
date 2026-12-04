@@ -1,4 +1,4 @@
-import { Agent } from "agents";
+import { Agent, type Connection, type ConnectionContext } from "agents";
 
 type RunStatus = "queued" | "running" | "complete" | "failed";
 type Run = { id: string; status: RunStatus; startedAt: string; finishedAt: string | null; error: string | null };
@@ -24,6 +24,10 @@ export const MIGRATIONS = [
      finished_at TEXT
    )`,
 ];
+
+// Set by the Worker's guard on each agent request: the session's expiry, in epoch milliseconds.
+export const SESSION_EXPIRES_HEADER = "x-hobbes-session-expires";
+type ConnectionInfo = { sessionExpiresAt: number };
 
 // Every run will cost a crawl and a container, so each site gets a rolling daily cap.
 const DAILY_RUN_CAP = 20;
@@ -53,6 +57,21 @@ export class SiteAgent extends Agent<Env, SiteState> {
   // Browsers watch; only the Worker and the Workflow change state.
   shouldConnectionBeReadonly() {
     return true;
+  }
+
+  onConnect(connection: Connection<ConnectionInfo>, ctx: ConnectionContext) {
+    connection.setState({ sessionExpiresAt: Number(ctx.request.headers.get(SESSION_EXPIRES_HEADER)) });
+  }
+
+  // Access is checked once, at connect, so a socket whose session has since expired is closed
+  // before it can receive anything new.
+  override setState(state: SiteState) {
+    const now = Date.now();
+    for (const connection of this.getConnections<ConnectionInfo>()) {
+      // A missing or unreadable expiry counts as expired.
+      if (!((connection.state?.sessionExpiresAt ?? 0) > now)) connection.close(4001, "Session expired");
+    }
+    super.setState(state);
   }
 
   currentRun(): Run | null {

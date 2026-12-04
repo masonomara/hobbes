@@ -1,5 +1,6 @@
 import { getAgentByName, routeAgentRequest } from "agents";
 import { checkOrigin, requireMember } from "./auth";
+import { SESSION_EXPIRES_HEADER } from "./site-agent";
 
 export { AnalysisWorkflow } from "./analysis-workflow";
 export { SiteAgent } from "./site-agent";
@@ -9,11 +10,15 @@ const analysesPattern = new URLPattern({ pathname: "/api/sites/:siteId/analyses"
 const agentPattern = new URLPattern({ pathname: "/agents/site-agent/:siteId" });
 
 // /agents/site-agent/<siteId> is the only agent route, and only members reach it.
-async function guardAgent(request: Request, env: Env, siteId: string): Promise<Response | void> {
+async function guardAgent(request: Request, env: Env, siteId: string): Promise<Response | Request> {
   const denied = checkOrigin(request, env);
   if (denied) return denied;
   const member = await requireMember(request, env, siteId);
   if (member instanceof Response) return member;
+  // Overwritten on every request, so a client can't choose its own expiry.
+  const forwarded = new Request(request);
+  forwarded.headers.set(SESSION_EXPIRES_HEADER, String(Date.parse(member.expiresAt)));
+  return forwarded;
 }
 
 export default {
