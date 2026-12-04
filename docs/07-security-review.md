@@ -70,11 +70,12 @@ No high-severity issues. The membership check is on every route, and no secrets 
     - Check: `git ls-files .DS_Store` prints nothing
     - Result: untracked with `git rm --cached`. The file stays on disk and `.gitignore` covers it. Earlier commits still hold it, and only a history rewrite would remove it from them. Not worth it unless a folder name in it is sensitive.
 
-9. [ ] **Low: no automated dependency checks.** `package.json`, `package-lock.json`.
+9. [x] **Low: no automated dependency checks.** `package.json`, `package-lock.json`.
     - What: `npm audit` is clean today, and versions are pinned exactly with a committed lockfile, which is good. But exact pins never pick up a patch release on their own, and `agents` is 0.x and moves fast. Nothing tells you when a pinned version gets an advisory.
     - Fix: turn on Dependabot (or Renovate) security updates for npm. Run `npm audit --omit=dev` in CI once CI exists.
     - Files: `.github/dependabot.yml`
     - Check: the file parses as YAML; GitHub validates it on push (no local runner)
+    - Result: `.github/dependabot.yml` asks for weekly npm version updates from the repo root, and it parses as YAML. Two steps are yours on GitHub: push the branch, so GitHub validates the file once it reaches the default branch, and turn on Dependabot alerts and security updates under Settings → Code security. That switch is a repo setting, not a file. Add `npm audit --omit=dev` when CI exists.
 
 ## Checked, no finding
 
