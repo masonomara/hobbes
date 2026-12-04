@@ -62,6 +62,25 @@ describe("analysis workflow", () => {
   });
 });
 
+describe("failure messages", () => {
+  it("shows members a public message, not an internal error's text", async () => {
+    await using introspector = await introspectWorkflow(env.ANALYSIS_WORKFLOW);
+    await introspector.modifyAll(async (m) => {
+      // A plain Error is retried, so skip the backoff between attempts.
+      await m.disableRetryDelays([{ name: "measure" }]);
+      await m.mockStepError({ name: "measure" }, new Error("connect ECONNREFUSED db-7.internal:5432"));
+    });
+    const { siteId, cookie } = await ownerOfNewSite();
+
+    await startRun(siteId, cookie);
+    const [instance] = await introspector.get();
+    await instance!.waitForStatus("errored");
+
+    const site = await getSite(siteId, cookie);
+    expect(site.run).toMatchObject({ status: "failed", error: "The analysis failed" });
+  });
+});
+
 describe("live progress", () => {
   it("shows a member's open socket each status of a run, and keeps the run in the site's storage", async () => {
     const { siteId, cookie } = await ownerOfNewSite();

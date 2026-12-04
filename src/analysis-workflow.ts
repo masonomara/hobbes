@@ -13,8 +13,12 @@ export class AnalysisWorkflow extends AgentWorkflow<SiteAgent, { runId: string }
       });
       await step.do("finish", () => this.agent.markRun(runId, "complete"));
     } catch (error) {
-      // The runtime prefixes step errors with their class name; the run's error is for people.
-      const message = (error instanceof Error ? error.message : String(error)).replace(/^\w+Error: /, "");
+      const raw = error instanceof Error ? error.message : String(error);
+      // Members see only what the code throws on purpose (a NonRetryableError, whose class name the
+      // runtime prefixes). Anything else may carry internal detail, so it stays in the logs.
+      const ours = raw.match(/^NonRetryableError: (.*)$/s);
+      if (!ours) console.error(`Analysis run ${runId} failed:`, error);
+      const message = ours ? ours[1]! : "The analysis failed";
       await step.do("fail", () => this.agent.markRun(runId, "failed", message));
       throw error;
     }

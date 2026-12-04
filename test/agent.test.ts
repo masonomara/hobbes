@@ -188,7 +188,7 @@ describe("workflow start failure", () => {
       return { thrown, failedRun };
     });
     expect(outcome.thrown).toBe("Workflows unavailable");
-    expect(outcome.failedRun).toMatchObject({ status: "failed", error: "Workflows unavailable" });
+    expect(outcome.failedRun).toMatchObject({ status: "failed", error: "The analysis couldn't start" });
     const next = await runInDurableObject(stub, (agent: SiteAgent) => agent.startAnalysis("manual"));
     expect(next).toMatchObject({ started: true });
   });
