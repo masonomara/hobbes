@@ -25,6 +25,10 @@ export const MIGRATIONS = [
    )`,
 ];
 
+// Every run will cost a crawl and a container, so each site gets a rolling daily cap.
+const DAILY_RUN_CAP = 20;
+const DAY_MS = 86_400_000;
+
 // Which statuses a run may move from, per target status.
 const ALLOWED_FROM: Record<Exclude<RunStatus, "queued">, RunStatus[]> = {
   running: ["queued"],
@@ -55,10 +59,20 @@ export class SiteAgent extends Agent<Env, SiteState> {
     return this.state.run;
   }
 
-  async startAnalysis(trigger: "manual" | "signup"): Promise<{ runId: string; started: boolean }> {
-    // No await between this check and the insert, so two requests can't both start a run.
+  async startAnalysis(
+    trigger: "manual" | "signup",
+  ): Promise<{ runId: string; started: boolean } | { retryAfterSeconds: number }> {
+    // No await between these checks and the insert, so two requests can't both start a run.
     const active = this.sql<{ id: string }>`SELECT id FROM analysis_runs WHERE status IN ('queued', 'running')`[0];
     if (active) return { runId: active.id, started: false };
+    const now = Date.now();
+    const recent = this.sql<{ started_at: string }>`
+      SELECT started_at FROM analysis_runs WHERE started_at > ${new Date(now - DAY_MS).toISOString()} ORDER BY started_at`;
+    if (recent.length >= DAILY_RUN_CAP) {
+      // The window has room again once this run is more than a day old.
+      const freedAt = Date.parse(recent[recent.length - DAILY_RUN_CAP]!.started_at) + DAY_MS;
+      return { retryAfterSeconds: Math.ceil((freedAt - now) / 1000) };
+    }
     const id = crypto.randomUUID();
     const startedAt = new Date().toISOString();
     this.sql`INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at)

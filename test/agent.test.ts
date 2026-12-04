@@ -140,6 +140,35 @@ describe("analysis start", () => {
   });
 });
 
+describe("daily analysis cap", () => {
+  it("returns 429 with Retry-After once a site has started 20 runs in 24 hours", async () => {
+    const { siteId, cookie } = await ownerOfNewSite();
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    const oldest = Date.now() - 23 * 3_600_000;
+    await runInDurableObject(stub, (_agent: SiteAgent, ctx) => {
+      for (let i = 0; i < 20; i++) {
+        const startedAt = new Date(oldest + i * 60_000).toISOString();
+        ctx.storage.sql.exec(
+          "INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at, finished_at) VALUES (?, 'manual', 'complete', 'p/', ?, ?)",
+          `run-${i}`,
+          startedAt,
+          startedAt,
+        );
+      }
+    });
+    const res = await post(siteId, cookie);
+    expect(res.status).toBe(429);
+    // The oldest run in the window leaves it about an hour from now.
+    const retryAfter = Number(res.headers.get("Retry-After"));
+    expect(retryAfter).toBeGreaterThan(3_500);
+    expect(retryAfter).toBeLessThanOrEqual(3_600);
+    const count = await runInDurableObject(stub, (_agent: SiteAgent, ctx) =>
+      ctx.storage.sql.exec("SELECT count(*) AS n FROM analysis_runs").one().n,
+    );
+    expect(count).toBe(20);
+  });
+});
+
 describe("workflow start failure", () => {
   it("marks the run failed and lets a new run start", async () => {
     await using _introspector = await mockMeasure();
@@ -161,7 +190,7 @@ describe("workflow start failure", () => {
     expect(outcome.thrown).toBe("Workflows unavailable");
     expect(outcome.failedRun).toMatchObject({ status: "failed", error: "Workflows unavailable" });
     const next = await runInDurableObject(stub, (agent: SiteAgent) => agent.startAnalysis("manual"));
-    expect(next.started).toBe(true);
+    expect(next).toMatchObject({ started: true });
   });
 });
 

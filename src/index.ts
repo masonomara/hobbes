@@ -47,8 +47,11 @@ export default {
       const member = await requireMember(request, env, siteId);
       if (member instanceof Response) return member;
       const agent = await getAgentByName(env.SITE_AGENT, siteId);
-      const { runId, started } = await agent.startAnalysis("manual");
-      return Response.json({ runId }, { status: started ? 202 : 409 });
+      const result = await agent.startAnalysis("manual");
+      if ("retryAfterSeconds" in result) {
+        return new Response("Too many analyses", { status: 429, headers: { "Retry-After": String(result.retryAfterSeconds) } });
+      }
+      return Response.json({ runId: result.runId }, { status: result.started ? 202 : 409 });
     }
 
     return new Response("Not found", { status: 404 });
