@@ -34,7 +34,7 @@ At review time, `npm run typecheck` passes and `npm test` passes (3 files, 18 te
     - Files: `test/agent.test.ts`
     - Check: the test itself: asserts message order
 
-7. [ ] **The migration test hardcodes the version.** `test/agent.test.ts:127` expects `1`, but the plan says it should equal `MIGRATIONS.length` (`05` line 323). When a second migration is added, the test will fail even though the code is right. Also, the `agent` parameter at `test/agent.test.ts:116` is unused.
+7. [x] **The migration test hardcodes the version.** `test/agent.test.ts:127` expects `1`, but the plan says it should equal `MIGRATIONS.length` (`05` line 323). When a second migration is added, the test will fail even though the code is right. Also, the `agent` parameter at `test/agent.test.ts:116` is unused.
     - Files: `src/site-agent.ts`, `test/agent.test.ts`
     - Check: the test itself: compares against `MIGRATIONS.length`
 

@@ -13,7 +13,7 @@ type RunRow = {
 };
 
 // Append-only. Each agent applies what it hasn't seen when it wakes.
-const MIGRATIONS = [
+export const MIGRATIONS = [
   `CREATE TABLE analysis_runs (
      id TEXT PRIMARY KEY,
      trigger TEXT NOT NULL CHECK (trigger IN ('manual', 'signup', 'schedule', 'deploy')),

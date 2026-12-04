@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
-import type { SiteAgent } from "../src/site-agent";
+import { MIGRATIONS, type SiteAgent } from "../src/site-agent";
 import { addMember, seedSite, seedUser } from "./seed";
 
 async function ownerOfNewSite() {
@@ -206,7 +206,7 @@ describe("per-site migrations", () => {
   it("applies each migration once across wake-ups", async () => {
     const { siteId } = await ownerOfNewSite();
     const stub = await getAgentByName(env.SITE_AGENT, siteId);
-    const read = (agent: SiteAgent, state: DurableObjectState) => {
+    const read = (_agent: SiteAgent, state: DurableObjectState) => {
       const sql = state.storage.sql;
       return {
         version: sql.exec<{ version: number }>("SELECT version FROM hobbes_schema").toArray(),
@@ -217,6 +217,6 @@ describe("per-site migrations", () => {
     const after = await runInDurableObject(stub, read);
     expect(after.tables).toBe(1);
     expect(after.version).toHaveLength(1);
-    expect(after.version[0]!.version).toBe(1);
+    expect(after.version[0]!.version).toBe(MIGRATIONS.length);
   });
 });
