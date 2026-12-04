@@ -348,9 +348,9 @@ Chrome for Testing ships only for linux x64, so the image is `linux/amd64`, whic
 - [x] Build the image; run `node lab.mjs lighthouse https://example.com/ mobile` and `… axe …` inside it; confirm the `lab.mjs` assumptions in Risks *(confirmed on example.com: the page stays on the audited URL, so title and HTML are the scored page's; axe ran against it and reports axe-core 4.14.1; Lighthouse 13.7.0, Chrome 158. The `Dockerfile` has no `--platform` on `FROM` because Docker warns on a constant there. Build with `docker build --platform linux/amd64`.)*
 
 ### Phase 2: Port the tools
-- [ ] Copy `config.py`, `psi.py`, `seo.py`, and `crawl.py` from `reference-projects/hazel/hobbes/tools/` into `measure/hobbes/tools/`, unedited, in their own commit
-- [ ] Write `test_challenge.py`, `test_psi.py`, and the `seo.fetch` test (failing first)
-- [ ] Write `challenge.py`; make the `config.py`, `psi.py`, and `seo.py` edits until the tests pass
+- [x] Copy `config.py`, `psi.py`, `seo.py`, and `crawl.py` from `reference-projects/hazel/hobbes/tools/` into `measure/hobbes/tools/`, unedited, in their own commit
+- [x] Write `test_challenge.py`, `test_psi.py`, and the `seo.fetch` test (failing first)
+- [x] Write `challenge.py`; make the `config.py`, `psi.py`, and `seo.py` edits until the tests pass *(as built: `capture()` runs a plain loop instead of a one-worker thread pool, because a pool would keep running queued jobs after a `Challenged`. `seo.fetch` also checks 4xx and 5xx bodies, since a blocked page arrives as an `HTTPError`. 14 tests pass.)*
 
 ### Phase 3: Job runner and server
 - [ ] Write `test_server.py` (failing first)

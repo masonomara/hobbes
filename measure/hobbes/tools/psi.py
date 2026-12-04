@@ -15,7 +15,8 @@ CAPTURE vs RENDER: capture() fetches into raw/. scorecard_sections() renders
 calls the same two — capture once, then render — so the digest and a standalone
 run share one renderer and can't disagree, and a re-render needs no re-fetch.
 
-KEY: read from $PSI_API_KEY (a repo secret in CI; export it for local runs).
+ENGINE: Hobbes runs Lighthouse locally (lab.mjs, in the measurement container) and
+emits PSI-shaped docs, so no API key is needed. Lab only: no CrUX field data.
 USAGE:
   python3 hobbes/tools/psi.py                 # default golden path
   python3 hobbes/tools/psi.py URL [URL ...]   # custom URLs
@@ -24,35 +25,28 @@ USAGE:
   python3 hobbes/tools/psi.py --run-dir DIR   # cycle folder (raw/); default today's
 Prints the scorecard tables to stdout. Raw *.psi.json caches go in raw/. No
 per-tool file is written unless --out is given.
-The keyless PSI API is rate-capped to a shared pool
-that is usually exhausted (HTTP 429). A key is required, not optional.
 """
 
-import http.client
 import json
+import statistics
+import subprocess
 import sys
-import urllib.parse
-import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-# Golden path + PSI key come from hobbes.toml via config.py (one source per client).
+# Golden path comes from hobbes.toml via config.py (one source per client).
+import challenge
 import config
-from config import golden_path, psi_key
+from config import golden_path
 DEFAULT_URLS = golden_path()
-ENDPOINT = "https://pagespeedonline.googleapis.com/pagespeedonline/v5/runPagespeed"
 CATEGORIES = ["performance", "accessibility", "best-practices", "seo"]
-# PSI runs Lighthouse server-side. A heavy mobile page takes ~60s. Firing all
-# calls at once makes Google QUEUE them, so each call's wall-clock becomes
-# queue-wait + run-time and blows the timeout. That was the real stall. Cap
-# concurrency low so calls actually run when sent, not after a queue.
-MAX_CONCURRENCY = 3
+# Never two Lighthouse runs at once on one machine: they'd skew each other's timings.
+# One device per container, one run at a time.
 # Lab scores swing run-to-run (a heavy page measured twice an hour apart drew
 # perf 89 then 73 while CrUX sat still). Single-run lab numbers aren't comparable
 # cycle-to-cycle. So each page×strategy is measured RUNS times and the median run
 # (by performance score) is kept. CrUX field data is 28-day and identical across
 # runs, so it isn't affected.
-RUNS = 3
+RUNS = 5
 # A runWarning containing this = PSI cut the run at its time limit (the page never
 # reached network-idle). It does NOT void the run. Metrics that resolved before
 # the cut (FCP, CLS, TBT, Speed Index, and the a11y/SEO/Best-Practices scores) are
@@ -63,6 +57,7 @@ INCOMPLETE_SIG = "loaded too slowly"
 LCP_ARTIFACT_S = 8.0
 TOOLS = Path(__file__).resolve().parent
 HOBBES = TOOLS.parent
+LAB = HOBBES.parent / "lab.mjs"   # the Node runner, next to hobbes/ in the image
 
 
 def resolve_run_dir(args):
@@ -104,42 +99,26 @@ def median_run(runs):
     return ordered[len(ordered) // 2]
 
 
-def load_key():
-    key = psi_key()
-    if not key:
-        sys.exit("No PSI key: set $PSI_API_KEY")
-    return key
-
-
-def fetch(url, strategy, key, tries=8, timeout=75):
-    """Returns parsed JSON, or None if all retries are exhausted (one bad
-    cell must NOT kill the whole run). Auth/quota errors abort immediately.
-    They share the same fault on every call, so retrying is pointless.
-
-    Timeout is short on purpose. A solo PSI call finishes in ~30-60s, but
-    concurrent calls on one key intermittently HANG dead forever. A hung
-    connection never recovers, so we cut it at 75s and retry FRESH. A fresh
-    request usually goes straight through. Waiting 180s on a dead socket is
-    the slowest possible move."""
-    params = [("url", url), ("strategy", strategy), ("key", key)]
-    params += [("category", c) for c in CATEGORIES]
-    q = ENDPOINT + "?" + urllib.parse.urlencode(params, doseq=True)
+def fetch(url, strategy, tries=2, timeout=150):
+    """One local Lighthouse run, as a PSI-shaped doc, or None after `tries` failures.
+    Raises Challenged when a challenge page stood in for the page: that run is never
+    scored, and the job stops."""
     last = None
     for attempt in range(1, tries + 1):
         try:
-            with urllib.request.urlopen(q, timeout=timeout) as r:
-                return json.load(r)
-        except urllib.error.HTTPError as e:
-            body = e.read().decode("utf-8", "replace")
-            msg = json.loads(body).get("error", {}).get("message", body[:200]) if body else str(e)
-            if e.code in (401, 403, 429):  # bad key / quota. fatal for every call
-                sys.exit(f"PSI API fatal {e.code}: {msg}")
-            last = f"HTTP {e.code}: {msg}"  # 5xx and the like are transient. retry
-        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
-            # Transient transport/parse faults: timeouts, dropped sockets, and the big one —
-            # IncompleteRead (HTTPException) + the chunk-size ValueError from a truncated PSI
-            # response read inside json.load. Retry FRESH. One bad read must not kill the run.
-            last = str(e) or type(e).__name__
+            r = subprocess.run(["node", str(LAB), "lighthouse", url, strategy],
+                               capture_output=True, text=True, timeout=timeout)
+            if r.returncode == 0:
+                d = json.loads(r.stdout)
+                page = d.pop("_page")
+                challenge.check(url, page["status"], page["title"], page["html"])
+                if not d["lighthouseResult"].get("runtimeError"):
+                    return d
+                last = d["lighthouseResult"]["runtimeError"].get("code")
+            else:
+                last = r.stderr.strip()[-300:]
+        except subprocess.TimeoutExpired:
+            last = f"timed out after {timeout}s"
         print(f"  retry {attempt}/{tries} ({strategy} {url}): {last}", file=sys.stderr, flush=True)
     print(f"  ✗ GAVE UP {strategy} {url}: {last}", file=sys.stderr, flush=True)
     return None
@@ -197,47 +176,39 @@ def a11y_fails(lh):
     return sorted(fails, key=lambda x: -x[1])
 
 
-def capture(raw, urls, fresh):
-    """Fetch every page×device into raw/ — the median-of-3 to cache_path() and the
-    per-run checkpoints to run_cache_path(). Network side-effects ONLY. The
-    scorecard is rendered separately, straight from raw/, by scorecard_sections().
-    So baseline.py captures once then renders the same way psi.py does standalone.
-    No stdout to scrape, and re-rendering needs no re-fetch."""
-    key = load_key()
-    # Fire all page×strategy calls at once. Wall-clock = slowest call, not the sum.
-    # Cached (already-succeeded) calls return instantly, so a re-run only hits the
-    # network for what's still missing. That also means lower concurrency and
-    # far fewer of the stalls that concurrency triggers.
-    jobs = [(label, url, strat) for label, url in urls for strat in ("mobile", "desktop")]
-
-    def run(job):
-        label, url, strat = job
-        cf = cache_path(raw, url, strat)
-        if not fresh and cf.exists():   # canonical median already chosen. reuse
-            print(f"  ⤿ cached {label} {strat}", file=sys.stderr, flush=True)
-            return
-        runs = []
-        for i in range(RUNS):
-            rf = run_cache_path(raw, url, strat, i)
-            if not fresh and rf.exists():
-                runs.append(json.loads(rf.read_text()))
+def capture(raw, urls, fresh, strategies=("mobile", "desktop"), on_run=None):
+    """Run Lighthouse RUNS times per page for each strategy into raw/ — the median to
+    cache_path() and the per-run checkpoints to run_cache_path(). `on_run(path)` fires as
+    each run lands. Network side-effects ONLY. The scorecard is rendered separately,
+    straight from raw/, by scorecard_sections(). One run at a time, so a Challenged run
+    stops everything after it."""
+    for label, url in urls:
+        for strat in strategies:
+            cf = cache_path(raw, url, strat)
+            if not fresh and cf.exists():   # canonical median already chosen. reuse
+                print(f"  ⤿ cached {label} {strat}", file=sys.stderr, flush=True)
                 continue
-            print(f"… fetching {label} {strat} (run {i+1}/{RUNS})", file=sys.stderr, flush=True)
-            d = fetch(url, strat, key)
-            if d is not None:
-                rf.write_text(json.dumps(d))   # checkpoint each run. never re-pay
-                runs.append(d)
-        if not runs:
-            return
-        med = median_run(runs)
-        cf.write_text(json.dumps(med))          # canonical = the median run
-        spread = sorted(round(perf_score(d) * 100) for d in runs if perf_score(d) >= 0)
-        print(f"  ✓ {label} {strat} — perf {round(perf_score(med)*100)} "
-              f"(median of {len(runs)}: {'/'.join(map(str, spread)) or '—'})",
-              file=sys.stderr, flush=True)
-
-    with ThreadPoolExecutor(max_workers=min(MAX_CONCURRENCY, len(jobs))) as ex:
-        list(ex.map(run, jobs))
+            runs = []
+            for i in range(RUNS):
+                rf = run_cache_path(raw, url, strat, i)
+                if not fresh and rf.exists():
+                    runs.append(json.loads(rf.read_text()))
+                    continue
+                print(f"… running {label} {strat} (run {i+1}/{RUNS})", file=sys.stderr, flush=True)
+                d = fetch(url, strat)
+                if d is not None:
+                    rf.write_text(json.dumps(d))   # checkpoint each run. never re-pay
+                    runs.append(d)
+                    if on_run:
+                        on_run(rf)
+            if not runs:
+                continue
+            med = median_run(runs)
+            cf.write_text(json.dumps(med))          # canonical = the median run
+            spread = sorted(round(perf_score(d) * 100) for d in runs if perf_score(d) >= 0)
+            print(f"  ✓ {label} {strat} — perf {round(perf_score(med)*100)} "
+                  f"(median of {len(runs)}: {'/'.join(map(str, spread)) or '—'})",
+                  file=sys.stderr, flush=True)
 
 
 def _load_results(raw, urls):
@@ -367,6 +338,35 @@ def scorecard_sections(raw, urls):
         L += ["", "> ✗ Failed calls (cells show — above): "
               + ", ".join(f"{lbl} {strat}" for lbl, _u, strat in failed)]
     return "\n".join(L).rstrip()
+
+
+def ranges(raw, urls, strategy):
+    """Median, low, high, and run count per metric for each page, from the per-run files
+    in raw/ (the shape of the planned `scores` table). A run missing a metric is skipped
+    for that metric, so `runs` can be below RUNS. Same helpers as the scorecard."""
+    readers = [("perf", lambda lh: score(lh, "performance")),
+               ("a11y", lambda lh: score(lh, "accessibility")),
+               ("bp", lambda lh: score(lh, "best-practices")),
+               ("seo", lambda lh: score(lh, "seo")),
+               ("lcp_s", lambda lh: audit_s(lh, "largest-contentful-paint")),
+               ("cls", lambda lh: audit_raw(lh, "cumulative-layout-shift")),
+               ("fcp_s", lambda lh: audit_s(lh, "first-contentful-paint")),
+               ("ttfb_s", lambda lh: audit_s(lh, "server-response-time")),
+               ("tbt_ms", lambda lh: audit_ms(lh, "total-blocking-time")),
+               ("si_s", lambda lh: audit_s(lh, "speed-index")),
+               ("benchmark_index", lambda lh: lh.get("environment", {}).get("benchmarkIndex", "—"))]
+    out = {}
+    for label, url in urls:
+        lhs = [json.loads(rf.read_text()).get("lighthouseResult", {})
+               for i in range(RUNS) for rf in [run_cache_path(raw, url, strategy, i)] if rf.exists()]
+        row = {}
+        for name, read in readers:
+            vals = [v for v in (read(lh) for lh in lhs) if isinstance(v, (int, float))]
+            if vals:
+                row[name] = {"median": statistics.median(vals), "low": min(vals), "high": max(vals), "runs": len(vals)}
+        if row:
+            out[f"{label} — {strategy}"] = row
+    return out
 
 
 def metrics(raw, urls):

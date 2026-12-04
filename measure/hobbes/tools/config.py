@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 HOBBES = Path(__file__).resolve().parent.parent   # .../<repo>/hobbes
-_TOML = HOBBES / "hobbes.toml"
+_TOML = Path(environ.get("HOBBES_TOML") or HOBBES / "hobbes.toml")
 _DEFAULT_TZ = "America/Chicago"
 
 

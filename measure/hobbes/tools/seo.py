@@ -35,6 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from pathlib import Path
 
+import challenge
 import config
 from config import golden_path  # one source of the golden path (shared with psi.py)
 DEFAULT_URLS = golden_path()
@@ -148,10 +149,13 @@ def fetch(url, fresh, raw, tries=4, timeout=30):
                     "xrobots": r.headers.get("X-Robots-Tag", "") or "",
                     "final_url": r.geturl(),
                 }
+            challenge.check(url, 200, _quick_title(data["html"]), data["html"])
             cf.write_text(json.dumps(data))
             print(f"  ✓ {url}", file=sys.stderr, flush=True)
             return data
         except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", "replace")
+            challenge.check(url, e.code, _quick_title(body), body)
             if 400 <= e.code < 500:
                 print(f"  ✗ {url}: HTTP {e.code}", file=sys.stderr, flush=True)
                 return None
