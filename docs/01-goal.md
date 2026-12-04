@@ -170,7 +170,7 @@ Failure: an invalid signature returns `400`. A session with no customer or no to
 **hobbes.com flows (proposed)**
 1. **Add a site.** The user signs up and enters a URL. Hobbes runs a first deterministic analysis right away, with no repo access, and shows the scorecard. Value comes before setup.
 2. **Connect the repo.** The owner installs the Hobbes GitHub App and picks the repo. Hobbes detects the platform and commands and drafts the site's goal from the repo and live site, with no questions asked. The owner can edit it later.
-3. **Install `<Hobbes />`.** The owner adds the script tag. Its first beacon proves site control and starts real-user data.
+3. **Prove site control.** Hobbes uses a step the platform already asks of the owner, so proof adds nothing extra: on Shopify, the crawler signature; on Vercel, Netlify, and Cloudflare, the GitHub App install plus the host's production deploy serving the site's URL; a DNS TXT record as the fallback (decided, `02-research.md` Q4). The `<Hobbes />` script isn't the proof. Hobbes opens its install PR only when the owner asks (decided, `03-research.md` D6).
 4. **Analyze.** Analysis runs on a schedule and after every deploy. The dashboard shows the scorecard, its trend, findings grouped into systems, and the next recommended fix.
 5. **Fix.** A user picks a system, or accepts Hobbes's pick. Hobbes plans, builds, and reviews its own diff without waiting, and the PR opens with platform checks passing and a short summary of what changed and why.
 6. **Bug path.** A user types a symptom or clicks a runtime error. Hobbes runs the bug path from Agent Process.
@@ -397,7 +397,7 @@ Each item gives my recommendation and what `/research-goal` must confirm with so
   - *Proposed*: Hobbes-owned tools first (decided). Run open-source engines on Hobbes's own infrastructure, and treat any fork or outside service as a step toward a Hobbes-owned tool.
     - Lighthouse in headless Chrome replaces the PSI API, with the same lab scores and axe audits, and no API key (decided). Hobbes pins the Lighthouse and Chrome versions in its own image, so an upstream release can't break a running site's scores until Hobbes upgrades on purpose. Because the source is open, a fork stays possible if the project is abandoned. PSI stays an optional fallback.
     - A Hobbes-owned crawler replaces the SiteOne download. A pinned fork of SiteOne can bridge the gap until it's ready (decided: any of these is acceptable; a Hobbes-owned crawler is preferred). SiteOne is MIT-licensed (code), and MIT permits copying, modifying, and selling the code as long as the copyright and license notice ship with it. The SiteOne name and logo aren't covered, so Hobbes can't use them.
-    - Field data comes from the `<Hobbes />` script (below) instead of CrUX (decided).
+    - Field data comes from the `<Hobbes />` script on sites whose owner installs it, and from CrUX, kept as an optional extra, wherever CrUX has data (decided, `03-research.md` D6). The script is opt-in, so it can't replace CrUX for every site.
   - *Research*:
     - The licenses of Lighthouse, axe-core, SiteOne, and every component SiteOne bundles, and what each requires of a closed-source hosted product.
     - Self-hosted Lighthouse's cost per run at 10, 100, and 1,000 sites, and how far its scores drift from PSI's.
@@ -409,11 +409,11 @@ Each item gives my recommendation and what `/research-goal` must confirm with so
   - *Research*: compute cost per analysis; how often other tools in this space scan; how to stay polite to customer sites (rate limits, crawl pacing, robots.txt); and the terms of service clause that authorizes Hobbes to crawl and test a customer's site, so every scan is legal.
   - Blocks: scheduling, pricing.
 - [ ] **The `<Hobbes />` site script.**
-  - *Proposed*: ships in the first release (decided), but stays optional to install, because everything core works without it. It adds four things:
-    1. Real-user Core Web Vitals for every site, including low-traffic sites with no CrUX data. This removes the CrUX dependency (decided).
-    2. Runtime JavaScript errors and failed requests from real visitors, which feed the bug path (decided).
-    3. Proof that the user controls the site before Hobbes analyzes or fixes it (decided).
-    4. Real traffic, which can suggest golden paths and weight a fix's impact.
+  - *Proposed*: ships in the first release (decided), but stays optional to install, because everything core works without it. Hobbes opens the install PR only when the owner asks (decided, `03-research.md` D6). It adds three things on the sites that install it:
+    1. Real-user Core Web Vitals, including on low-traffic sites with no CrUX data. CrUX stays an optional extra for every other site (decided, `03-research.md` D6).
+    2. Runtime JavaScript errors and failed requests from real visitors, which feed the bug path (decided). Runtime-error bug jobs exist only on sites that opted in.
+    3. Real traffic, which can suggest golden paths and weight a fix's impact.
+  - It is not the proof of site control. The proof uses steps the platform already asks of the owner (see User Flows, step 3) (decided, `02-research.md` Q4).
   - The costs: a hosted ingestion service, a small performance cost on the customer's site, and consent and privacy duties.
   - *Research*: weigh cost against benefit across development cost, hosting cost per million beacons, the script's weight and its effect on the customer's own scores, and trust (what customers and visitors accept on their site). Also CrUX eligibility thresholds, the `web-vitals` library, comparable scripts (analytics, RUM, and error-tracking tags) and how they win installs, and the consent rules that apply to a measurement script.
   - Blocks: the install flow, the legal scope.
@@ -467,7 +467,7 @@ Each item gives my recommendation and what `/research-goal` must confirm with so
 - [ ] **Pricing and tiers.**
   - *Proposed*: no pricing model is chosen. Research decides it, and the model follows how the product works (decided). A starting hypothesis to test:
     - A monthly subscription per site, which fits the site-as-tenant model.
-    - **Free**: one analysis, with the top finding cards.
+    - **Free**: one analysis, with the top finding cards, plus a small monthly allowance of patch fixes per site, to collect users and test these hypotheses (decided, `03-research.md` D4). Free fixes need the GitHub App and proof of site control. A per-site cap and a global monthly free budget bound their cost, and `/scope` sets the allowance once the first fixes log their cost.
     - **Paid**: scheduled analyses, all findings, a monthly allowance of fix runs, and a team of up to about 5.
     - Fixes beyond the allowance, and UX Swarm runs, are metered, because their LLM cost varies. UX Swarm's token balance fits that metered part.
     - More environments and larger teams on higher tiers.
