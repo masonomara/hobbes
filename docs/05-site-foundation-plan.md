@@ -357,9 +357,9 @@ From Business Rules (`01-goal.md` line 348): **Every limit is enforced server-si
 - [x] Write `src/auth.ts` and the `/api/sites/:siteId` route until the auth tests pass
 
 ### Phase 3: Site agent
-- [ ] Write `test/agent.test.ts` (failing first)
-- [ ] Write `src/site-agent.ts`: migrations, readonly connections, `startAnalysis`, `markRun`
-- [ ] Wire `routeAgentRequest` with `guardAgent`, and `POST /api/sites/:siteId/analyses`, until the agent tests pass
+- [x] Write `test/agent.test.ts` (failing first)
+- [x] Write `src/site-agent.ts`: migrations, readonly connections, `startAnalysis`, `markRun`
+- [x] Wire `routeAgentRequest` with `guardAgent`, and `POST /api/sites/:siteId/analyses`, until the agent tests pass
 
 ### Phase 4: Analysis workflow
 - [ ] Write `test/workflow.test.ts` (failing first)

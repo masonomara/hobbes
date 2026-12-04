@@ -1,0 +1,98 @@
+import { Agent } from "agents";
+
+type RunStatus = "queued" | "running" | "complete" | "failed";
+type Run = { id: string; status: RunStatus; startedAt: string; finishedAt: string | null; error: string | null };
+export type SiteState = { run: Run | null };
+
+type RunRow = {
+  id: string;
+  status: RunStatus;
+  started_at: string;
+  finished_at: string | null;
+  error: string | null;
+};
+
+// Append-only. Each agent applies what it hasn't seen when it wakes.
+const MIGRATIONS = [
+  `CREATE TABLE analysis_runs (
+     id TEXT PRIMARY KEY,
+     trigger TEXT NOT NULL CHECK (trigger IN ('manual', 'signup', 'schedule', 'deploy')),
+     status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'complete', 'failed')),
+     raw_prefix TEXT NOT NULL,
+     error TEXT,
+     started_at TEXT NOT NULL,
+     finished_at TEXT
+   )`,
+];
+
+// Which statuses a run may move from, per target status.
+const ALLOWED_FROM: Record<Exclude<RunStatus, "queued">, RunStatus[]> = {
+  running: ["queued"],
+  complete: ["running"],
+  failed: ["queued", "running"],
+};
+
+export class SiteAgent extends Agent<Env, SiteState> {
+  initialState: SiteState = { run: null };
+
+  async onStart() {
+    const sql = this.ctx.storage.sql;
+    this.ctx.storage.transactionSync(() => {
+      sql.exec("CREATE TABLE IF NOT EXISTS hobbes_schema (version INTEGER NOT NULL)");
+      const version = sql.exec<{ version: number }>("SELECT version FROM hobbes_schema").toArray()[0]?.version ?? 0;
+      for (const statement of MIGRATIONS.slice(version)) sql.exec(statement);
+      sql.exec("DELETE FROM hobbes_schema");
+      sql.exec("INSERT INTO hobbes_schema (version) VALUES (?)", MIGRATIONS.length);
+    });
+  }
+
+  // Browsers watch; only the Worker and the Workflow change state.
+  shouldConnectionBeReadonly() {
+    return true;
+  }
+
+  currentRun(): Run | null {
+    return this.state.run;
+  }
+
+  async startAnalysis(trigger: "manual" | "signup"): Promise<{ runId: string; started: boolean }> {
+    // No await between this check and the insert, so two requests can't both start a run.
+    const active = this.sql<{ id: string }>`SELECT id FROM analysis_runs WHERE status IN ('queued', 'running')`[0];
+    if (active) return { runId: active.id, started: false };
+    const id = crypto.randomUUID();
+    const startedAt = new Date().toISOString();
+    this.sql`INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at)
+             VALUES (${id}, ${trigger}, 'queued', ${`sites/${this.name}/runs/${id}/raw/`}, ${startedAt})`;
+    this.setState({ run: { id, status: "queued", startedAt, finishedAt: null, error: null } });
+    await this.runWorkflow("ANALYSIS_WORKFLOW", { runId: id }, { id });
+    return { runId: id, started: true };
+  }
+
+  // Called only by AnalysisWorkflow from inside a durable step, so it must be safe to repeat.
+  async markRun(runId: string, status: Exclude<RunStatus, "queued">, error: string | null = null) {
+    const row = this.sql<RunRow>`SELECT id, status, started_at, finished_at, error FROM analysis_runs WHERE id = ${runId}`[0];
+    if (!row) throw new Error(`Unknown run ${runId}`);
+    let current = row;
+    if (row.status !== status) {
+      // A finished run stays finished.
+      if (row.status === "complete" || row.status === "failed") return;
+      if (!ALLOWED_FROM[status].includes(row.status)) throw new Error(`Run ${runId} can't go ${row.status} → ${status}`);
+      const finishedAt = status === "running" ? null : new Date().toISOString();
+      this.sql`UPDATE analysis_runs SET status = ${status}, error = ${error}, finished_at = ${finishedAt} WHERE id = ${runId}`;
+      current = { ...row, status, error, finished_at: finishedAt };
+    }
+    this.setState({
+      run: {
+        id: current.id,
+        status: current.status,
+        startedAt: current.started_at,
+        finishedAt: current.finished_at,
+        error: current.error,
+      },
+    });
+    // Repeated on a step retry, so a failed D1 write is retried until it lands.
+    if (current.finished_at) {
+      await this.env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(current.finished_at, this.name).run();
+    }
+  }
+}

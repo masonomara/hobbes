@@ -1,0 +1,129 @@
+import { runInDurableObject } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { getAgentByName } from "agents";
+import { describe, expect, it } from "vitest";
+import type { SiteAgent } from "../src/site-agent";
+import { addMember, seedSite, seedUser } from "./seed";
+
+async function ownerOfNewSite() {
+  const siteId = await seedSite();
+  const user = await seedUser(`${siteId}@example.com`);
+  await addMember(siteId, user.userId, "owner");
+  return { siteId, cookie: user.cookie };
+}
+
+const post = (siteId: string, cookie: string) =>
+  exports.default.fetch(
+    new Request(`http://example.com/api/sites/${siteId}/analyses`, {
+      method: "POST",
+      headers: { Cookie: cookie, Origin: env.APP_ORIGIN },
+    }),
+  );
+
+async function connect(siteId: string, cookie: string) {
+  const res = await exports.default.fetch(
+    new Request(`http://example.com/agents/site-agent/${siteId}`, {
+      headers: { Upgrade: "websocket", Cookie: cookie, Origin: env.APP_ORIGIN },
+    }),
+  );
+  return res;
+}
+
+describe("agent routing", () => {
+  it("returns 404 for any other agent path", async () => {
+    const { cookie } = await ownerOfNewSite();
+    const res = await exports.default.fetch(
+      new Request("http://example.com/agents/other/x", { headers: { Cookie: cookie, Origin: env.APP_ORIGIN } }),
+    );
+    expect(res.status).toBe(404);
+  });
+
+  it("returns 404 on the agent route for a non-member", async () => {
+    const siteId = await seedSite();
+    const outsider = await seedUser("agent-outsider@example.com");
+    expect((await connect(siteId, outsider.cookie)).status).toBe(404);
+  });
+
+  it("returns 403 on the agent route with a wrong Origin", async () => {
+    const { siteId, cookie } = await ownerOfNewSite();
+    const res = await exports.default.fetch(
+      new Request(`http://example.com/agents/site-agent/${siteId}`, {
+        headers: { Upgrade: "websocket", Cookie: cookie, Origin: "https://evil.example" },
+      }),
+    );
+    expect(res.status).toBe(403);
+  });
+});
+
+describe("live state", () => {
+  it("upgrades a member's WebSocket and sends the current state first", async () => {
+    const { siteId, cookie } = await ownerOfNewSite();
+    const res = await connect(siteId, cookie);
+    expect(res.status).toBe(101);
+    const ws = res.webSocket!;
+    const stateMessage = new Promise<unknown>((resolve) =>
+      ws.addEventListener("message", (e) => {
+        const message = JSON.parse(String(e.data));
+        if (message.type === "cf_agent_state") resolve(message);
+      }),
+    );
+    ws.accept();
+    expect(await stateMessage).toMatchObject({ state: { run: null } });
+    ws.close();
+  });
+
+  it("rejects a state update sent by the client", async () => {
+    const { siteId, cookie } = await ownerOfNewSite();
+    const ws = (await connect(siteId, cookie)).webSocket!;
+    ws.accept();
+    const forged = { id: "forged", status: "complete", startedAt: "x", finishedAt: "x", error: null };
+    ws.send(JSON.stringify({ type: "cf_agent_state", state: { run: forged } }));
+    await new Promise((r) => setTimeout(r, 200));
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    const state = await runInDurableObject(stub, (agent: SiteAgent) => agent.state);
+    expect(state.run).toBeNull();
+    ws.close();
+  });
+});
+
+describe("analysis start", () => {
+  it("returns 202 with a run ID for a member", async () => {
+    const { siteId, cookie } = await ownerOfNewSite();
+    const res = await post(siteId, cookie);
+    expect(res.status).toBe(202);
+    expect(await res.json()).toMatchObject({ runId: expect.any(String) });
+  });
+
+  it("returns 409 with the active run's ID while a run is queued or running", async () => {
+    const { siteId, cookie } = await ownerOfNewSite();
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    // Seed the active run directly, so no Workflow can finish it mid-test.
+    await runInDurableObject(stub, (_agent: SiteAgent, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at) VALUES ('active', 'manual', 'running', 'p/', 't')",
+      );
+    });
+    const res = await post(siteId, cookie);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ runId: "active" });
+  });
+});
+
+describe("per-site migrations", () => {
+  it("applies each migration once across wake-ups", async () => {
+    const { siteId } = await ownerOfNewSite();
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    const read = (agent: SiteAgent, state: DurableObjectState) => {
+      const sql = state.storage.sql;
+      return {
+        version: sql.exec<{ version: number }>("SELECT version FROM hobbes_schema").toArray(),
+        tables: sql.exec("SELECT name FROM sqlite_master WHERE name = 'analysis_runs'").toArray().length,
+      };
+    };
+    await runInDurableObject(stub, async (agent: SiteAgent) => agent.onStart());
+    const after = await runInDurableObject(stub, read);
+    expect(after.tables).toBe(1);
+    expect(after.version).toHaveLength(1);
+    expect(after.version[0]!.version).toBeGreaterThanOrEqual(1);
+  });
+});
