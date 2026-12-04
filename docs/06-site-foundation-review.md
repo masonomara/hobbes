@@ -70,7 +70,7 @@ At review time, `npm run typecheck` passes and `npm test` passes (3 files, 18 te
     - Check: `npm run typecheck` and `npm test` pass without `experimentalDecorators`
     - Result: removed `experimentalDecorators`; typecheck and tests pass. Kept `vitest.config.ts` in `include` so the config is type-checked, and recorded it in the plan (item 13).
 
-13. [ ] **Code that departs from the plan's snippets, with the plan doc not updated.** Each looks right, but the plan doc no longer matches the code:
+13. [x] **Code that departs from the plan's snippets, with the plan doc not updated.** Each looks right, but the plan doc no longer matches the code:
     - `src/index.ts:21-29` calls `routeAgentRequest` only for `/agents/site-agent/:siteId` and reads `siteId` once, outside the hooks. The plan called it for every request (`05` lines 192-195).
     - `src/index.ts:31-34` checks Origin on every non-`GET`/`HEAD` request before routing. The plan checked it only on `POST …/analyses`.
     - `src/index.ts:45` and `src/site-agent.ts:54-56` add a `currentRun()` RPC method in place of the plan's `agent.state.run`.

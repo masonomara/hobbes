@@ -299,6 +299,21 @@ export class AnalysisWorkflow extends AgentWorkflow<SiteAgent, { runId: string }
 
 *First scan with live progress* replaces the `measure` body with the container call and its per-run progress.
 
+### As built: where the code differs from the snippets above
+
+The snippets above are the plan. The code departs from them as follows; the code is right.
+
+- **Routing (`src/index.ts`).** `routeAgentRequest` runs only for `/agents/site-agent/:siteId`, and `siteId` is read once outside the hooks, which share one `guard`. Any other `/agents/*` path is a 404 from the Worker.
+- **Origin check (`src/auth.ts`).** `checkOrigin` skips plain `GET` and `HEAD` requests (same-origin reads send no `Origin`) and checks everything else, including WebSocket upgrades. `index.ts` calls it for every non-agent route instead of only `POST …/analyses`.
+- **Reading a run.** `SiteAgent` has a `currentRun()` method, and the Worker calls it instead of reading `agent.state.run`.
+- **Run status moves (`src/site-agent.ts`).** An `ALLOWED_FROM` table limits which status each status can follow, and `markRun` throws on an illegal move. A finished run stays finished.
+- **`markRun` and D1.** For `complete`, the `sites.latest_run_at` write happens before the status changes, so a run is never `complete` without its summary. If that write fails, the run stays `running` and the Workflow's `fail` step marks it `failed`. For `failed`, the write happens after, and a retried step repeats it. A retried step for a run that is no longer the agent's current run changes nothing.
+- **Workflow start failure.** If `runWorkflow` throws, `startAnalysis` marks the run `failed` and rethrows, so a run that never started can't block the site.
+- **Error text (`src/analysis-workflow.ts`).** The `fail` step strips the runtime's leading `XxxError: ` before storing the message.
+- **Exports.** `MIGRATIONS` is exported so the migration test can compare against its length.
+- **Config.** `.gitignore` also lists `.DS_Store`. `tsconfig.json` also includes `vitest.config.ts`. `wrangler.jsonc` holds the real D1 ID and the production `APP_ORIGIN`, and `npm run dev` overrides the origin with `--var`. Tests run with the production origin.
+- **Repo tooling.** A Stop hook (`.claude/hooks/stop-checks.sh`, `.claude/settings.json`) runs `typecheck` and `lint` when Claude stops. There is no `lint` script yet, so it is skipped.
+
 ## Verification
 
 ### Success State checks (copied from `01-goal.md`)
