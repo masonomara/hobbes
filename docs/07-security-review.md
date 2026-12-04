@@ -19,7 +19,7 @@ No high-severity issues. The membership check is on every route, and no secrets 
     - Files: `src/site-agent.ts`, `src/index.ts`, `test/agent.test.ts`
     - Check: new test: with 20 runs started in the last 24 hours, `POST …/analyses` returns `429` with `Retry-After` and starts nothing (fails first)
     - Result: `startAnalysis` enforces a rolling cap of 20 runs per site per 24 hours, in the agent next to the active-run check, and the route returns `429` with `Retry-After` in seconds. I left out the minimum gap between runs: one active run at a time already spaces runs out, and a gap would block retrying straight after a failed run, which `05` requires.
-    - Question: `01-goal.md` sets no number. Is 20 per site per day right, and should it vary by plan once billing exists?
+    - Decision (2026-12-04): 20 runs per site per day stands for now. It's provisional and subject to change, and it will vary by plan once billing exists. The constant is marked that way in `src/site-agent.ts`.
 
 2. [x] **Medium: unauthenticated requests cost a D1 query each, with no rate limit.** `src/auth.ts:21-30`, `src/index.ts:25,35,47`.
     - What: any request with a `__Host-session` cookie, valid or not, runs a D1 query. An attacker can send unlimited requests with random tokens and drive D1 reads and Worker CPU, which is billed per request.
@@ -54,7 +54,7 @@ No high-severity issues. The membership check is on every route, and no secrets 
     - Fix: store `expires_at` as an `INTEGER` of epoch milliseconds and compare against `Date.now()`, or add a `CHECK` that the text matches the ISO format. Do it before the sign-in feature writes the first real session.
     - Files: `migrations/0002_session_expiry_ms.sql`, `src/auth.ts`, `test/seed.ts`, `test/auth.test.ts`
     - Check: new test: D1 refuses a session whose expiry isn't epoch milliseconds (fails first); existing expiry tests still pass
-    - Result: `migrations/0002_session_expiry_ms.sql` recreates `sessions` with `expires_at INTEGER` and `CHECK (typeof(expires_at) = 'integer')`, and `requireMember` compares it against `Date.now()`. It applied cleanly to the local dev database. Note for deploy: `wrangler d1 migrations apply hobbes --remote` drops and recreates `sessions`, deleting any session rows there. None can exist before sign-in ships, unless one was seeded by hand. The local smoke-test session was dropped too, so reseed it with an integer `expires_at` before the next smoke test.
+    - Result: `migrations/0002_session_expiry_ms.sql` recreates `sessions` with `expires_at INTEGER` and `CHECK (typeof(expires_at) = 'integer')`, and `requireMember` compares it against `Date.now()`. It applied cleanly to the local dev database. Note for deploy: `wrangler d1 migrations apply hobbes --remote` drops and recreates `sessions`, deleting any session rows there. Decision (2026-12-04): there are no remote sessions, and any that turn up can be wiped, so applying it remotely is fine. The local smoke-test session was dropped too. It gets reseeded with an integer `expires_at` before the next smoke test.
 
 7. [x] **Low: authenticated JSON responses have no cache or sniffing headers.** `src/index.ts:41,51`.
     - What: the site and run data in `GET /api/sites/:id` can be stored by shared caches or the browser's disk cache. There's no `X-Content-Type-Options` header either.
@@ -75,7 +75,7 @@ No high-severity issues. The membership check is on every route, and no secrets 
     - Fix: turn on Dependabot (or Renovate) security updates for npm. Run `npm audit --omit=dev` in CI once CI exists.
     - Files: `.github/dependabot.yml`
     - Check: the file parses as YAML; GitHub validates it on push (no local runner)
-    - Result: `.github/dependabot.yml` asks for weekly npm version updates from the repo root, and it parses as YAML. Two steps are yours on GitHub: push the branch, so GitHub validates the file once it reaches the default branch, and turn on Dependabot alerts and security updates under Settings → Code security. That switch is a repo setting, not a file. Add `npm audit --omit=dev` when CI exists.
+    - Result: `.github/dependabot.yml` asks for weekly npm version updates from the repo root, and it parses as YAML. Dependabot alerts and security updates are turned on in the repo settings (done, 2026-12-04). GitHub validates the file once it reaches the default branch. Add `npm audit --omit=dev` when CI exists.
 
 ## Checked, no finding
 

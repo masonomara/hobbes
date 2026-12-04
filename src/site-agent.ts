@@ -30,6 +30,7 @@ export const SESSION_EXPIRES_HEADER = "x-hobbes-session-expires";
 type ConnectionInfo = { sessionExpiresAt: number };
 
 // Every run will cost a crawl and a container, so each site gets a rolling daily cap.
+// Provisional: the number will vary by plan once billing exists.
 const DAILY_RUN_CAP = 20;
 const DAY_MS = 86_400_000;
 
