@@ -64,7 +64,13 @@ export class SiteAgent extends Agent<Env, SiteState> {
     this.sql`INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at)
              VALUES (${id}, ${trigger}, 'queued', ${`sites/${this.name}/runs/${id}/raw/`}, ${startedAt})`;
     this.setState({ run: { id, status: "queued", startedAt, finishedAt: null, error: null } });
-    await this.runWorkflow("ANALYSIS_WORKFLOW", { runId: id }, { id });
+    try {
+      await this.runWorkflow("ANALYSIS_WORKFLOW", { runId: id }, { id });
+    } catch (error) {
+      // No Workflow exists to finish this run, so fail it here or it would block the site.
+      await this.markRun(id, "failed", error instanceof Error ? error.message : String(error));
+      throw error;
+    }
     return { runId: id, started: true };
   }
 

@@ -109,6 +109,30 @@ describe("analysis start", () => {
   });
 });
 
+describe("workflow start failure", () => {
+  it("marks the run failed and lets a new run start", async () => {
+    const { siteId } = await ownerOfNewSite();
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    const outcome = await runInDurableObject(stub, async (agent: SiteAgent) => {
+      const realRunWorkflow = agent.runWorkflow.bind(agent);
+      agent.runWorkflow = async () => {
+        throw new Error("Workflows unavailable");
+      };
+      const thrown = await agent.startAnalysis("manual").then(
+        () => null,
+        (e: Error) => e.message,
+      );
+      const failedRun = agent.currentRun();
+      agent.runWorkflow = realRunWorkflow;
+      return { thrown, failedRun };
+    });
+    expect(outcome.thrown).toBe("Workflows unavailable");
+    expect(outcome.failedRun).toMatchObject({ status: "failed", error: "Workflows unavailable" });
+    const next = await runInDurableObject(stub, (agent: SiteAgent) => agent.startAnalysis("manual"));
+    expect(next.started).toBe(true);
+  });
+});
+
 describe("per-site migrations", () => {
   it("applies each migration once across wake-ups", async () => {
     const { siteId } = await ownerOfNewSite();
