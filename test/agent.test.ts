@@ -1,9 +1,18 @@
-import { runInDurableObject } from "cloudflare:test";
+import { introspectWorkflow, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import { MIGRATIONS, type SiteAgent } from "../src/site-agent";
 import { addMember, seedSite, seedUser } from "./seed";
+
+// Runs started in these tests are not the subject, so let them finish instead of failing at measure.
+async function mockMeasure() {
+  const introspector = await introspectWorkflow(env.ANALYSIS_WORKFLOW);
+  await introspector.modifyAll(async (m) => {
+    await m.mockStepResult({ name: "measure" }, {});
+  });
+  return introspector;
+}
 
 async function ownerOfNewSite() {
   const siteId = await seedSite();
@@ -109,6 +118,7 @@ describe("live state", () => {
 
 describe("analysis start", () => {
   it("returns 202 with a run ID for a member", async () => {
+    await using _introspector = await mockMeasure();
     const { siteId, cookie } = await ownerOfNewSite();
     const res = await post(siteId, cookie);
     expect(res.status).toBe(202);
@@ -132,6 +142,7 @@ describe("analysis start", () => {
 
 describe("workflow start failure", () => {
   it("marks the run failed and lets a new run start", async () => {
+    await using _introspector = await mockMeasure();
     const { siteId } = await ownerOfNewSite();
     const stub = await getAgentByName(env.SITE_AGENT, siteId);
     const outcome = await runInDurableObject(stub, async (agent: SiteAgent) => {

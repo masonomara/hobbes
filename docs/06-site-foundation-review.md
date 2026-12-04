@@ -38,9 +38,10 @@ At review time, `npm run typecheck` passes and `npm test` passes (3 files, 18 te
     - Files: `src/site-agent.ts`, `test/agent.test.ts`
     - Check: the test itself: compares against `MIGRATIONS.length`
 
-8. [ ] **A passing test run prints six "uncaught exception" stacks.** They come from `NonRetryableError: Measurement is not available yet`, rethrown at `src/analysis-workflow.ts:19` and re-reported by the SDK's `_runWithErrorReporting`. The runs that trigger them are `test/agent.test.ts:90` and `test/workflow.test.ts:43`. The errors are expected, but the noise will hide a real uncaught error later.
+8. [x] **A passing test run prints six "uncaught exception" stacks.** They come from `NonRetryableError: Measurement is not available yet`, rethrown at `src/analysis-workflow.ts:19` and re-reported by the SDK's `_runWithErrorReporting`. The runs that trigger them are `test/agent.test.ts:90` and `test/workflow.test.ts:43`. The errors are expected, but the noise will hide a real uncaught error later.
     - Files: `vitest.config.ts` or tests
     - Check: `npm test` output has no uncaught-exception stacks, all tests still pass
+    - Result: partly fixed. The tests that don't check failure now mock `measure`, which cut the output from 9 `uncaught exception` lines to 3. The 3 left come from the one test that checks the failure path on purpose (`test/workflow.test.ts`). `@cloudflare/vitest-plugin` has no option to filter the runtime's stderr, so they can't be removed without dropping that test.
 
 ### Missed tasks
 
