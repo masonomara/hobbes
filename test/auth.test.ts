@@ -1,0 +1,54 @@
+import { exports } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { addMember, seedSite, seedUser } from "./seed";
+
+const get = (path: string, cookie?: string) =>
+  exports.default.fetch(new Request(`http://example.com${path}`, { headers: cookie ? { Cookie: cookie } : {} }));
+
+describe("membership check", () => {
+  it("returns 401 with no cookie", async () => {
+    const siteId = await seedSite();
+    expect((await get(`/api/sites/${siteId}`)).status).toBe(401);
+  });
+
+  it("returns 401 for an unknown token", async () => {
+    const siteId = await seedSite();
+    expect((await get(`/api/sites/${siteId}`, "__Host-session=nope")).status).toBe(401);
+  });
+
+  it("returns 401 for an expired session", async () => {
+    const siteId = await seedSite();
+    const user = await seedUser("expired@example.com", { expiresAt: new Date(Date.now() - 1000).toISOString() });
+    await addMember(siteId, user.userId, "owner");
+    expect((await get(`/api/sites/${siteId}`, user.cookie)).status).toBe(401);
+  });
+
+  it("returns 404 for a signed-in non-member", async () => {
+    const siteId = await seedSite();
+    const outsider = await seedUser("outsider@example.com");
+    expect((await get(`/api/sites/${siteId}`, outsider.cookie)).status).toBe(404);
+  });
+
+  it.each(["owner", "member", "operator"] as const)("returns 200 for a %s", async (role) => {
+    const siteId = await seedSite("https://shop.example");
+    const user = await seedUser(`${role}@example.com`);
+    await addMember(siteId, user.userId, role);
+    const res = await get(`/api/sites/${siteId}`, user.cookie);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ id: siteId, url: "https://shop.example", role });
+  });
+
+  it("rejects a non-GET with a wrong Origin before touching the site", async () => {
+    const siteId = await seedSite();
+    const user = await seedUser("origin@example.com");
+    await addMember(siteId, user.userId, "owner");
+    for (const origin of [undefined, "https://evil.example"]) {
+      const headers: Record<string, string> = { Cookie: user.cookie };
+      if (origin) headers.Origin = origin;
+      const res = await exports.default.fetch(
+        new Request(`http://example.com/api/sites/${siteId}/analyses`, { method: "POST", headers }),
+      );
+      expect(res.status).toBe(403);
+    }
+  });
+});

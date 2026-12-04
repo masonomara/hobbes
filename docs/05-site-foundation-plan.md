@@ -352,9 +352,9 @@ From Business Rules (`01-goal.md` line 348): **Every limit is enforced server-si
 - [x] `npm run typecheck` passes on an empty Worker that returns `404`
 
 ### Phase 2: D1 and membership
-- [ ] Write `migrations/0001_init.sql`; `test/apply-migrations.ts`; `test/seed.ts`
-- [ ] Write `test/auth.test.ts` (failing first)
-- [ ] Write `src/auth.ts` and the `/api/sites/:siteId` route until the auth tests pass
+- [x] Write `migrations/0001_init.sql`; `test/apply-migrations.ts`; `test/seed.ts`
+- [x] Write `test/auth.test.ts` (failing first)
+- [x] Write `src/auth.ts` and the `/api/sites/:siteId` route until the auth tests pass
 
 ### Phase 3: Site agent
 - [ ] Write `test/agent.test.ts` (failing first)
