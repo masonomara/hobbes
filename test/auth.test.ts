@@ -89,3 +89,25 @@ describe("session expiry storage", () => {
     await expect(insert.run()).rejects.toThrow(/CHECK constraint failed/);
   });
 });
+
+describe("response headers", () => {
+  it("marks every response no-store and nosniff", async () => {
+    const siteId = await seedSite();
+    const user = await seedUser(`headers-${siteId}@example.com`);
+    await addMember(siteId, user.userId, "owner");
+    const outsider = await seedUser(`headers-outsider-${siteId}@example.com`);
+    const responses = [
+      await get(`/api/sites/${siteId}`, user.cookie), // 200
+      await get(`/api/sites/${siteId}`), // 401
+      await get(`/api/sites/${siteId}`, outsider.cookie), // 404
+      await exports.default.fetch(
+        new Request(`http://example.com/api/sites/${siteId}/analyses`, { method: "POST", headers: { Cookie: user.cookie } }),
+      ), // 403
+    ];
+    expect(responses.map((r) => r.status)).toEqual([200, 401, 404, 403]);
+    for (const res of responses) {
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+      expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    }
+  });
+});

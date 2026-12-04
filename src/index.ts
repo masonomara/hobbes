@@ -21,48 +21,58 @@ async function guardAgent(request: Request, env: Env, siteId: string): Promise<R
   return forwarded;
 }
 
+async function route(request: Request, env: Env): Promise<Response> {
+  // Each request with a cookie costs a D1 read, so every client IP gets a budget before any lookup.
+  const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") ?? "unknown" });
+  if (!success) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
+
+  const agentRoute = agentPattern.exec(request.url);
+  if (agentRoute) {
+    const siteId = agentRoute.pathname.groups.siteId!;
+    const guard = (req: Request) => guardAgent(req, env, siteId);
+    const routed = await routeAgentRequest(request, env, { onBeforeConnect: guard, onBeforeRequest: guard });
+    return routed ?? new Response("Not found", { status: 404 });
+  }
+
+  const denied = checkOrigin(request, env);
+  if (denied) return denied;
+
+  const site = sitePattern.exec(request.url);
+  if (site && request.method === "GET") {
+    const siteId = site.pathname.groups.siteId!;
+    const member = await requireMember(request, env, siteId);
+    if (member instanceof Response) return member;
+    const row = await env.DB.prepare("SELECT id, url, latest_run_at AS latestRunAt FROM sites WHERE id = ?")
+      .bind(siteId)
+      .first();
+    const agent = await getAgentByName(env.SITE_AGENT, siteId);
+    return Response.json({ ...row, role: member.role, run: await agent.currentRun() });
+  }
+
+  const analyses = analysesPattern.exec(request.url);
+  if (analyses && request.method === "POST") {
+    const siteId = analyses.pathname.groups.siteId!;
+    const member = await requireMember(request, env, siteId);
+    if (member instanceof Response) return member;
+    const agent = await getAgentByName(env.SITE_AGENT, siteId);
+    const result = await agent.startAnalysis("manual");
+    if ("retryAfterSeconds" in result) {
+      return new Response("Too many analyses", { status: 429, headers: { "Retry-After": String(result.retryAfterSeconds) } });
+    }
+    return Response.json({ runId: result.runId }, { status: result.started ? 202 : 409 });
+  }
+
+  return new Response("Not found", { status: 404 });
+}
+
 export default {
   async fetch(request, env) {
-    // Each request with a cookie costs a D1 read, so every client IP gets a budget before any lookup.
-    const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") ?? "unknown" });
-    if (!success) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
-
-    const agentRoute = agentPattern.exec(request.url);
-    if (agentRoute) {
-      const siteId = agentRoute.pathname.groups.siteId!;
-      const guard = (req: Request) => guardAgent(req, env, siteId);
-      const routed = await routeAgentRequest(request, env, { onBeforeConnect: guard, onBeforeRequest: guard });
-      return routed ?? new Response("Not found", { status: 404 });
-    }
-
-    const denied = checkOrigin(request, env);
-    if (denied) return denied;
-
-    const site = sitePattern.exec(request.url);
-    if (site && request.method === "GET") {
-      const siteId = site.pathname.groups.siteId!;
-      const member = await requireMember(request, env, siteId);
-      if (member instanceof Response) return member;
-      const row = await env.DB.prepare("SELECT id, url, latest_run_at AS latestRunAt FROM sites WHERE id = ?")
-        .bind(siteId)
-        .first();
-      const agent = await getAgentByName(env.SITE_AGENT, siteId);
-      return Response.json({ ...row, role: member.role, run: await agent.currentRun() });
-    }
-
-    const analyses = analysesPattern.exec(request.url);
-    if (analyses && request.method === "POST") {
-      const siteId = analyses.pathname.groups.siteId!;
-      const member = await requireMember(request, env, siteId);
-      if (member instanceof Response) return member;
-      const agent = await getAgentByName(env.SITE_AGENT, siteId);
-      const result = await agent.startAnalysis("manual");
-      if ("retryAfterSeconds" in result) {
-        return new Response("Too many analyses", { status: 429, headers: { "Retry-After": String(result.retryAfterSeconds) } });
-      }
-      return Response.json({ runId: result.runId }, { status: result.started ? 202 : 409 });
-    }
-
-    return new Response("Not found", { status: 404 });
+    const response = await route(request, env);
+    // An accepted WebSocket upgrade can't be rebuilt, and its body is the socket, not cacheable data.
+    if (response.webSocket) return response;
+    const headers = new Headers(response.headers);
+    headers.set("Cache-Control", "no-store");
+    headers.set("X-Content-Type-Options", "nosniff");
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
 } satisfies ExportedHandler<Env>;

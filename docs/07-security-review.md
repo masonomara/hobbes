@@ -56,11 +56,12 @@ No high-severity issues. The membership check is on every route, and no secrets 
     - Check: new test: D1 refuses a session whose expiry isn't epoch milliseconds (fails first); existing expiry tests still pass
     - Result: `migrations/0002_session_expiry_ms.sql` recreates `sessions` with `expires_at INTEGER` and `CHECK (typeof(expires_at) = 'integer')`, and `requireMember` compares it against `Date.now()`. It applied cleanly to the local dev database. Note for deploy: `wrangler d1 migrations apply hobbes --remote` drops and recreates `sessions`, deleting any session rows there. None can exist before sign-in ships, unless one was seeded by hand. The local smoke-test session was dropped too, so reseed it with an integer `expires_at` before the next smoke test.
 
-7. [ ] **Low: authenticated JSON responses have no cache or sniffing headers.** `src/index.ts:41,51`.
+7. [x] **Low: authenticated JSON responses have no cache or sniffing headers.** `src/index.ts:41,51`.
     - What: the site and run data in `GET /api/sites/:id` can be stored by shared caches or the browser's disk cache. There's no `X-Content-Type-Options` header either.
     - Fix: send `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` on every response. One wrapper around the `fetch` handler's return value covers all routes.
     - Files: `src/index.ts`, `test/auth.test.ts`
     - Check: new test: success, `401`, `404` and `403` responses all carry `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` (fails first)
+    - Result: routing moved into `route()`, and `fetch` adds both headers to every response except an accepted WebSocket upgrade. That response can't be rebuilt, and it carries no cacheable data.
 
 8. [ ] **Low: `.DS_Store` is tracked in git.** Repo root, committed in `3054eae` (first commit, on `main`).
     - What: it lists the file and folder names of the directory it came from, which may include names that were never committed. `.gitignore:4` now ignores it, but the tracked copy stays.
