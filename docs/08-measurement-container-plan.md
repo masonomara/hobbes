@@ -303,32 +303,32 @@ Chrome for Testing ships only for linux x64, so the image is `linux/amd64`, whic
 
 ### Success State checks (copied from `01-goal.md`)
 
-- [ ] A new user enters a URL and sees a scorecard with findings, with no repo connected. *(This feature supplies the measurement under it: the container turns URLs into the `raw/` that findings and the scorecard read. The URL entry, the Workflow call, the scorecard, and the findings come with later Phase 1 features.)*
-- [ ] On a configured repo, `python3 hobbes/tools/cli.py cycle` creates `hobbes/cycle/<date>-<letter>/` containing `01-baseline.md`, `01-baseline.metrics.json`, and `02-evaluation.md`, and `cli.py status` reports the stage. *(Only the part this feature ports applies: the container's `raw/` must let Hazel's unchanged `evaluation.py` write `02-evaluation.md`. See smoke check 6.)*
+- [ ] A new user enters a URL and sees a scorecard with findings, with no repo connected. *(This feature supplies the measurement under it: the container turns URLs into the `raw/` that findings and the scorecard read. The URL entry, the Workflow call, the scorecard, and the findings come with later Phase 1 features, so this box stays open until they land.)*
+- [x] On a configured repo, `python3 hobbes/tools/cli.py cycle` creates `hobbes/cycle/<date>-<letter>/` containing `01-baseline.md`, `01-baseline.metrics.json`, and `02-evaluation.md`, and `cli.py status` reports the stage. *(Only the part this feature ports applies: the container's `raw/` must let Hazel's unchanged `evaluation.py` write `02-evaluation.md`. See smoke check 6.)*
 
 ### Unit tests (`python3 -m unittest discover -s measure/tests`, stdlib only, written before the code they test)
 
-- [ ] `challenge.check`: a Cloudflare "Just a moment..." fixture raises; a page titled "Verify your connection" raises; a `403` page with `challenges.cloudflare.com` raises; a `200` page with an hCaptcha contact form doesn't raise; the plain fixture doesn't raise.
-- [ ] `psi.capture` with `fetch` stubbed: one strategy produces 5 per-run files and one median file, and none for the other strategy; `on_run` fires once per run, in order; the median file is the middle run by perf score.
-- [ ] `psi.capture` with the third `fetch` raising `Challenged`: the exception propagates, runs 4 and 5 are never attempted, and no median file is written.
-- [ ] `psi.ranges` over 5 stubbed docs: correct `median`, `low`, `high`, and `runs` per metric; a `"—"` cell is skipped and `runs` drops to 4.
-- [ ] `seo.fetch` with `urlopen` stubbed to return a challenge page: raises `Challenged` and writes no `.seo.json`.
-- [ ] `server` validation: each bad body listed above → `400`; a second job while one is running → `409`; a valid body produces the TOML that `config.golden_path()` and `config.sample_path()` read back.
+- [x] `challenge.check`: a Cloudflare "Just a moment..." fixture raises; a page titled "Verify your connection" raises; a `403` page with `challenges.cloudflare.com` raises; a `200` page with an hCaptcha contact form doesn't raise; the plain fixture doesn't raise.
+- [x] `psi.capture` with `fetch` stubbed: one strategy produces 5 per-run files and one median file, and none for the other strategy; `on_run` fires once per run, in order; the median file is the middle run by perf score.
+- [x] `psi.capture` with the third `fetch` raising `Challenged`: the exception propagates, runs 4 and 5 are never attempted, and no median file is written.
+- [x] `psi.ranges` over 5 stubbed docs: correct `median`, `low`, `high`, and `runs` per metric; a `"—"` cell is skipped and `runs` drops to 4.
+- [x] `seo.fetch` with `urlopen` stubbed to return a challenge page: raises `Challenged` and writes no `.seo.json`.
+- [x] `server` validation: each bad body listed above → `400`; a second job while one is running → `409`; a valid body produces TOML that parses back to the same pages and `sample_path` *(read back with `tomllib`, since `config.py` reads its path once at import)*.
 
 ### Smoke test (`measure/tests/smoke.sh`, Docker)
 
-1. [ ] `docker build --platform linux/amd64 -t hobbes-measure measure` succeeds, and the SiteOne checksum check passes.
-2. [ ] `docker run` then `curl localhost:8080/health` → `200`.
-3. [ ] `POST /lab` with `{"device":"mobile","pages":[{"url":"https://example.com/"}]}`: 5 `-r<i>.psi.json` events arrive one at a time, then the median, the `.axe.json`, and `ranges-mobile.json`, then `done` with every version set. Each LHR's `lighthouseVersion` is `13.7.0`, and its `userAgent` names Chrome 158.
-4. [ ] `POST /lab` for a page that serves `fixtures/challenge-cloudflare.html` with `403` (a host-side `python3 -m http.server`-style fixture server, reached through `host.docker.internal`) → the stream ends with `{"error":"challenge"}`, and no median file is sent.
-5. [ ] `POST /site` with Hazel's three golden-path URLs and `"sample_path": "/products/"` → `.seo.json` files, `site.seo.json`, `crawl.json`, `crawl-report.html`, then `done`.
-6. [ ] Parity: write the files from checks 3 (for both devices, with Hazel's three URLs) and 5 into `<tmp>/raw/`, then run Hazel's unchanged `python3 reference-projects/hazel/hobbes/tools/evaluation.py --run-dir <tmp> --out <tmp>/02-evaluation.md` → exit `0`, with findings in the A11Y, SEO, PERF, SEC, and BP sections.
+1. [x] `docker build --platform linux/amd64 -t hobbes-measure measure` succeeds, and the SiteOne checksum check passes.
+2. [x] `docker run` then `curl localhost:8080/health` → `200`.
+3. [x] `POST /lab` with `{"device":"mobile","pages":[{"url":"https://example.com/"}]}`: 5 `-r<i>.psi.json` events arrive one at a time, then the median, the `.axe.json`, and `ranges-mobile.json`, then `done` with every version set. Each LHR's `lighthouseVersion` is `13.7.0`, and its `userAgent` names Chrome 158.
+4. [x] `POST /lab` for a page that serves `fixtures/challenge-cloudflare.html` with `403` (a host-side `python3 -m http.server`-style fixture server, reached through `host.docker.internal`) → the stream ends with `{"error":"challenge"}`, and no median file is sent.
+5. [x] `POST /site` with Hazel's three golden-path URLs and `"sample_path": "/products/"` → `.seo.json` files, `site.seo.json`, `crawl.json`, `crawl-report.html`, then `done`.
+6. [x] Parity: write the files from checks 3 (for both devices, with Hazel's three URLs) and 5 into `<tmp>/raw/`, then run Hazel's unchanged `python3 reference-projects/hazel/hobbes/tools/evaluation.py --run-dir <tmp> --out <tmp>/02-evaluation.md` → exit `0`, with findings in the A11Y, SEO, PERF, SEC, and BP sections.
 
 ### Commands
 
-- [ ] `python3 -m unittest discover -s measure/tests` passes.
-- [ ] `measure/tests/smoke.sh` passes.
-- [ ] `npm run typecheck` and `npm test` at the root still pass. The Worker doesn't change, but the stop hook runs them anyway.
+- [x] `python3 -m unittest discover -s measure/tests` passes.
+- [x] `measure/tests/smoke.sh` passes.
+- [x] `npm run typecheck` and `npm test` at the root still pass. The Worker doesn't change, but the stop hook runs them anyway.
 
 ## Risks
 
@@ -362,7 +362,10 @@ Chrome for Testing ships only for linux x64, so the image is `linux/amd64`, whic
 - [x] Parity check 6 passes against Hazel's unchanged `evaluation.py` *(16 findings on the fixture. The first full run found two image bugs the unit tests couldn't: the glibc SiteOne build, and `/app/tmp` not being writable by `node`. Both fixed in the `Dockerfile`.)*
 
 ### Phase 5: Check and hand off
-- [ ] `python3 -m unittest discover -s measure/tests`, `smoke.sh`, `npm run typecheck`, and `npm test` pass
-- [ ] Note for *First scan with live progress*: the NDJSON contract, the run lengths measured in Phase 4, and the `Container` binding still to add
+- [x] `python3 -m unittest discover -s measure/tests`, `smoke.sh`, `npm run typecheck`, and `npm test` pass
+- [x] Note for *First scan with live progress*: the NDJSON contract, the run lengths measured in Phase 4, and the `Container` binding still to add
+  - Contract: `POST /lab` (one device) and `POST /site` stream NDJSON, ending in `done` (with `versions`) or `error` (`challenge` or `failed`). A stream with neither means the container died. One job per container; a second gets `409`.
+  - Run length: the 2-page fixture, 5 runs per device, took about 5 minutes for the whole smoke test under amd64 emulation on a Mac. That's not a Cloudflare number. Measure real timings on the first deployed run, and check the Workflow step and subrequest limits before streaming a multi-minute response.
+  - Still to add there: the `Container` class, `containers` entry, `sleepAfter`, `instance_type`, and the Workflow call. Dependabot entries for `measure/` are also still open.
 
 Not in this plan, worth considering: Dependabot `docker` and `npm` entries for `/measure`, so pinned upgrades arrive as PRs.
