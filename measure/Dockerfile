@@ -1,7 +1,8 @@
 FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 ARG CHROME_VERSION=158.0.8127.107
 ARG SITEONE_VERSION=2.5.1
-ARG SITEONE_SHA256=09278d958d4a087fa46093805cd33b085b96618001dd31d45c448ad724c9024e
+# The musl build: the glibc one needs glibc 2.39, and bookworm has 2.36.
+ARG SITEONE_SHA256=bd96b9502563aea2581fc248625871e69b60d7f1bb68a484f226c551c73706fd
 ENV CHROME_VERSION=${CHROME_VERSION} SITEONE_VERSION=${SITEONE_VERSION}
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 tzdata ca-certificates curl unzip fonts-liberation libasound2 libatk-bridge2.0-0 libatk1.0-0 \
@@ -15,7 +16,7 @@ RUN npx @puppeteer/browsers install chrome@${CHROME_VERSION} --path /opt/chrome 
  && ln -s "$(find /opt/chrome -name chrome -type f | head -1)" /usr/local/bin/chrome
 ENV CHROME_PATH=/usr/local/bin/chrome
 RUN curl -fsSL -o /tmp/siteone.tgz \
-      https://github.com/janreges/siteone-crawler/releases/download/v${SITEONE_VERSION}/siteone-crawler-v${SITEONE_VERSION}-linux-x64.tar.gz \
+      https://github.com/janreges/siteone-crawler/releases/download/v${SITEONE_VERSION}/siteone-crawler-v${SITEONE_VERSION}-linux-musl-x64.tar.gz \
  && echo "${SITEONE_SHA256}  /tmp/siteone.tgz" | sha256sum -c - \
  && mkdir /opt/siteone && tar -xzf /tmp/siteone.tgz -C /opt/siteone && rm /tmp/siteone.tgz \
  && ln -s "$(find /opt/siteone -name siteone-crawler -type f)" /usr/local/bin/siteone-crawler
@@ -25,6 +26,8 @@ RUN node -e 'const fs=require("fs"); const v=n=>JSON.parse(fs.readFileSync("node
  && python3 -c 'import json,sys; d=json.load(open("versions.json")); d["python"]=sys.version.split()[0]; json.dump(d,open("versions.json","w"))'
 COPY server.py ./
 COPY hobbes/tools hobbes/tools
+# SiteOne writes its cache under ./tmp, and the job runs as node.
+RUN mkdir /app/tmp && chown node:node /app/tmp
 USER node
 EXPOSE 8080
 CMD ["python3", "server.py"]

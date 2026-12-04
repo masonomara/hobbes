@@ -94,7 +94,7 @@ The root `package.json` and `tsconfig.json` don't change. The Worker code doesn'
 | axe-core / `@axe-core/puppeteer` | 4.14.1 / 4.14.1 | `npm view` |
 | `@puppeteer/browsers` | 3.3.1 | `npm view` |
 | Chrome for Testing | 158.0.8127.107 (Stable) | `last-known-good-versions.json` |
-| SiteOne Crawler | v2.5.1, `siteone-crawler-v2.5.1-linux-x64.tar.gz`, sha256 recorded in the Dockerfile at build | `gh api repos/janreges/siteone-crawler/releases/latest` |
+| SiteOne Crawler | v2.5.1, `siteone-crawler-v2.5.1-linux-musl-x64.tar.gz` (the glibc build needs glibc 2.39, and bookworm has 2.36), sha256 `bd96b950…06fd` in the Dockerfile | `gh api repos/janreges/siteone-crawler/releases/latest` |
 | Base image | `node:22-bookworm-slim`, pinned by digest at build; Debian's `python3` (3.11, for `tomllib`) and `tzdata` | |
 
 ## Code for the non-obvious parts
@@ -357,9 +357,9 @@ Chrome for Testing ships only for linux x64, so the image is `linux/amd64`, whic
 - [x] Write `job.py` and `server.py` until the tests pass *(as built: the TOML builder also rejects DEL and writes non-ASCII as itself, since JSON's surrogate-pair escapes aren't valid TOML. 23 tests pass.)*
 
 ### Phase 4: Smoke test and parity
-- [ ] Write the fixtures and `measure/tests/smoke.sh`
-- [ ] Smoke checks 1–5 pass
-- [ ] Parity check 6 passes against Hazel's unchanged `evaluation.py`
+- [x] Write the fixtures and `measure/tests/smoke.sh` *(as built: the smoke test measures a small fixture site served from the host by `tests/fixture_site.py`, not example.com or Hazel's live store. That keeps it deterministic and puts no load on a client's production site. The fixture has a nameless button and a page with no meta description, so parity can require `A11Y-1` and `SEO-1`. Two pages, 5 runs each, both devices: about 5 minutes under amd64 emulation.)*
+- [x] Smoke checks 1–5 pass
+- [x] Parity check 6 passes against Hazel's unchanged `evaluation.py` *(16 findings on the fixture. The first full run found two image bugs the unit tests couldn't: the glibc SiteOne build, and `/app/tmp` not being writable by `node`. Both fixed in the `Dockerfile`.)*
 
 ### Phase 5: Check and hand off
 - [ ] `python3 -m unittest discover -s measure/tests`, `smoke.sh`, `npm run typecheck`, and `npm test` pass
