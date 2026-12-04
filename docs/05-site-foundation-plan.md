@@ -347,9 +347,9 @@ From Business Rules (`01-goal.md` line 348): **Every limit is enforced server-si
 ## Checklist
 
 ### Phase 1: Project skeleton
-- [ ] Add `.gitignore`, `package.json` (pinned versions above), `tsconfig.json`, `wrangler.jsonc`, `vitest.config.ts`
-- [ ] `npm install`; generate and commit `worker-configuration.d.ts`
-- [ ] `npm run typecheck` passes on an empty Worker that returns `404`
+- [x] Add `.gitignore`, `package.json` (pinned versions above), `tsconfig.json`, `wrangler.jsonc`, `vitest.config.ts`
+- [x] `npm install`; generate and commit `worker-configuration.d.ts`
+- [x] `npm run typecheck` passes on an empty Worker that returns `404`
 
 ### Phase 2: D1 and membership
 - [ ] Write `migrations/0001_init.sql`; `test/apply-migrations.ts`; `test/seed.ts`
