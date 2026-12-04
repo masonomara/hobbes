@@ -26,6 +26,7 @@ Delivers: anyone signs up, enters a URL, watches the scan run live, and gets a s
   - Size: M
   - First release: yes
 - [ ] **First scan with live progress**: a Workflow runs the full measurement (two containers, one per device), streams each run as it lands, shows timing-free findings after the first run, and shows the score once all 5 runs finish. Beyond capacity, scans queue with a visible position.
+  - *From `08-measurement-container-plan.md` (decided 2026-12-04): this feature also adds the measurement container's Worker binding (`Container` class, `containers` entry in `wrangler.jsonc`, `sleepAfter`, `instance_type`) and the Workflow call. The Measurement container ships the image and its contract only, because adding the binding with nothing using it could break the existing tests.*
   - Depends on: Site foundation, Measurement container, Findings catalog
   - Size: M
   - First release: yes
