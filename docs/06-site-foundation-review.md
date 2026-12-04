@@ -26,11 +26,11 @@ At review time, `npm run typecheck` passes and `npm test` passes (3 files, 18 te
 
 ### Tests that are weaker than the plan's line
 
-5. [ ] **The readonly test can pass without proving anything.** `test/agent.test.ts:80-84` sends a forged state, sleeps 200 ms, and then checks that the state is still `null`. If the agent hasn't handled the message yet, the test passes anyway. Nothing checks that the client was refused (the plan says "is rejected", `05` line 321). Waiting for the SDK's error reply to the readonly connection would make the test deterministic.
+5. [x] **The readonly test can pass without proving anything.** `test/agent.test.ts:80-84` sends a forged state, sleeps 200 ms, and then checks that the state is still `null`. If the agent hasn't handled the message yet, the test passes anyway. Nothing checks that the client was refused (the plan says "is rejected", `05` line 321). Waiting for the SDK's error reply to the readonly connection would make the test deterministic.
     - Files: `test/agent.test.ts`
     - Check: the test itself: waits for the readonly error reply, no sleep
 
-6. [ ] **"Sends the current state first" isn't checked.** The test name at `test/agent.test.ts:59` and the plan (`05` line 320, "after the identity message") both make a claim about message order. The test resolves on the first `cf_agent_state` message from any point in the stream and never looks at what came before it.
+6. [x] **"Sends the current state first" isn't checked.** The test name at `test/agent.test.ts:59` and the plan (`05` line 320, "after the identity message") both make a claim about message order. The test resolves on the first `cf_agent_state` message from any point in the stream and never looks at what came before it.
     - Files: `test/agent.test.ts`
     - Check: the test itself: asserts message order
 

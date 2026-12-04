@@ -63,30 +63,43 @@ describe("agent routing", () => {
   });
 });
 
+type Message = { type: string; [key: string]: unknown };
+
+// Every message the socket receives, up to and including the first of the given type.
+function messagesUntil(ws: WebSocket, type: string): Promise<Message[]> {
+  const seen: Message[] = [];
+  return new Promise((resolve) =>
+    ws.addEventListener("message", (e) => {
+      const message = JSON.parse(String(e.data)) as Message;
+      seen.push(message);
+      if (message.type === type) resolve(seen);
+    }),
+  );
+}
+
 describe("live state", () => {
-  it("upgrades a member's WebSocket and sends the current state first", async () => {
+  it("upgrades a member's WebSocket and sends the current state right after the identity", async () => {
     const { siteId, cookie } = await ownerOfNewSite();
     const res = await connect(siteId, cookie);
     expect(res.status).toBe(101);
     const ws = res.webSocket!;
-    const stateMessage = new Promise<unknown>((resolve) =>
-      ws.addEventListener("message", (e) => {
-        const message = JSON.parse(String(e.data));
-        if (message.type === "cf_agent_state") resolve(message);
-      }),
-    );
+    const received = messagesUntil(ws, "cf_agent_state");
     ws.accept();
-    expect(await stateMessage).toMatchObject({ state: { run: null } });
+    const messages = await received;
+    expect(messages.map((m) => m.type)).toEqual(["cf_agent_identity", "cf_agent_state"]);
+    expect(messages[1]).toMatchObject({ state: { run: null } });
     ws.close();
   });
 
-  it("rejects a state update sent by the client", async () => {
+  it("refuses a state update sent by the client and leaves the stored state alone", async () => {
     const { siteId, cookie } = await ownerOfNewSite();
     const ws = (await connect(siteId, cookie)).webSocket!;
+    const refused = messagesUntil(ws, "cf_agent_state_error");
     ws.accept();
     const forged = { id: "forged", status: "complete", startedAt: "x", finishedAt: "x", error: null };
     ws.send(JSON.stringify({ type: "cf_agent_state", state: { run: forged } }));
-    await new Promise((r) => setTimeout(r, 200));
+    const messages = await refused;
+    expect(messages.at(-1)).toMatchObject({ error: "Connection is readonly" });
     const stub = await getAgentByName(env.SITE_AGENT, siteId);
     const state = await runInDurableObject(stub, (agent: SiteAgent) => agent.state);
     expect(state.run).toBeNull();
