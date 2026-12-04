@@ -21,10 +21,8 @@ export default {
     const agentRoute = agentPattern.exec(request.url);
     if (agentRoute) {
       const siteId = agentRoute.pathname.groups.siteId!;
-      const routed = await routeAgentRequest(request, env, {
-        onBeforeConnect: (req) => guardAgent(req, env, siteId),
-        onBeforeRequest: (req) => guardAgent(req, env, siteId),
-      });
+      const guard = (req: Request) => guardAgent(req, env, siteId);
+      const routed = await routeAgentRequest(request, env, { onBeforeConnect: guard, onBeforeRequest: guard });
       return routed ?? new Response("Not found", { status: 404 });
     }
 
