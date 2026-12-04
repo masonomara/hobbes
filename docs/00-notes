@@ -18,3 +18,5 @@ I want this to be as perfect as linear’s website or apple notes. Simple purpos
 build Hobbes as a bot that opens pull requests to fix site quality, the way Renovate does for dependencies, not as a monitoring dashboard or a tool that patches the site at load time. Each competitor covers one step: measure the site, fix it in a PR, measure the preview, deploy, then measure again. I found none that does all of them. On its own, each step is cheap or free, so the full loop with before/after numbers is what Hobbes can sell.
 
 Renovate and Dependabot: the PR-bot pattern developers already trust, and both are free. So dependency updates can’t be a headline feature, only part of bigger fixes.
+
+no product owns the full measure → fix → preview → deploy loop. That doc doesn't cover these four; fold them into its next pass
