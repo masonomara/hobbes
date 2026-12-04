@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SiteAgent } from "../src/site-agent";
 import { addMember, seedSite, seedUser } from "./seed";
 
@@ -151,6 +151,33 @@ describe("markRun", () => {
     expect(state.run).toMatchObject({ id: "live", status: "running" });
     const site = await env.DB.prepare("SELECT latest_run_at AS at FROM sites WHERE id = ?").bind(siteId).first<{ at: string }>();
     expect(site?.at).toBe("newer");
+  });
+});
+
+describe("markRun when the D1 summary write fails", () => {
+  it("leaves the run running, so the fail step can still mark it failed", async () => {
+    const { siteId } = await ownerOfNewSite();
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    const result = await runInDurableObject(stub, async (agent: SiteAgent, ctx) => {
+      ctx.storage.sql.exec(
+        "INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at) VALUES ('r', 'manual', 'running', 'p/', 't')",
+      );
+      agent.setState({ run: { id: "r", status: "running", startedAt: "t", finishedAt: null, error: null } });
+      const prepare = vi.spyOn(env.DB, "prepare").mockImplementation(() => {
+        throw new Error("D1 down");
+      });
+      const completeError = await agent.markRun("r", "complete").then(
+        () => null,
+        (e: Error) => e.message,
+      );
+      const statusAfterComplete = ctx.storage.sql.exec("SELECT status FROM analysis_runs WHERE id = 'r'").one().status;
+      prepare.mockRestore();
+      await agent.markRun("r", "failed", "D1 down");
+      return { completeError, statusAfterComplete, final: agent.state.run };
+    });
+    expect(result.completeError).toBe("D1 down");
+    expect(result.statusAfterComplete).toBe("running");
+    expect(result.final).toMatchObject({ status: "failed", error: "D1 down" });
   });
 });
 

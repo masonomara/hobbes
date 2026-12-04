@@ -16,7 +16,7 @@ At review time, `npm run typecheck` passes and `npm test` passes (3 files, 18 te
     - Files: `src/site-agent.ts`, `test/agent.test.ts`
     - Check: new test: repeat `markRun` for an old run leaves a newer run's state and `latest_run_at` alone (fails first)
 
-3. [ ] **When the `finish` D1 write runs out of retries, the run says `complete` but the Workflow says errored.** `src/site-agent.ts:78` makes `markRun(failed)` a no-op once the row is `complete`. So if the `finish` step's D1 write keeps failing until the step's retry limit, the `fail` step (`src/analysis-workflow.ts:18`) does nothing. The instance ends errored, the agent shows `complete`, and `sites.latest_run_at` is never written. The plan's mitigation, "the `finish` step retries the D1 write" (`05` line 344), holds only until the default step retry limit, and `step.do` at `src/analysis-workflow.ts:14` doesn't set one.
+3. [x] **When the `finish` D1 write runs out of retries, the run says `complete` but the Workflow says errored.** `src/site-agent.ts:78` makes `markRun(failed)` a no-op once the row is `complete`. So if the `finish` step's D1 write keeps failing until the step's retry limit, the `fail` step (`src/analysis-workflow.ts:18`) does nothing. The instance ends errored, the agent shows `complete`, and `sites.latest_run_at` is never written. The plan's mitigation, "the `finish` step retries the D1 write" (`05` line 344), holds only until the default step retry limit, and `step.do` at `src/analysis-workflow.ts:14` doesn't set one.
     - Files: `src/site-agent.ts`, `test/agent.test.ts`
     - Check: new test: D1 write failing on `complete` leaves the run `running`, so `fail` can still mark it `failed` (fails first)
 

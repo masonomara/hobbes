@@ -84,6 +84,9 @@ export class SiteAgent extends Agent<Env, SiteState> {
       if (row.status === "complete" || row.status === "failed") return;
       if (!ALLOWED_FROM[status].includes(row.status)) throw new Error(`Run ${runId} can't go ${row.status} → ${status}`);
       const finishedAt = status === "running" ? null : new Date().toISOString();
+      // The summary lands before "complete" does, so a run is never complete without it. If this
+      // write fails, the run stays running and the Workflow's fail step can still mark it failed.
+      if (status === "complete") await this.recordLatestRun(finishedAt!);
       this.sql`UPDATE analysis_runs SET status = ${status}, error = ${error}, finished_at = ${finishedAt} WHERE id = ${runId}`;
       current = { ...row, status, error, finished_at: finishedAt };
     }
@@ -99,8 +102,10 @@ export class SiteAgent extends Agent<Env, SiteState> {
       },
     });
     // Repeated on a step retry, so a failed D1 write is retried until it lands.
-    if (current.finished_at) {
-      await this.env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(current.finished_at, this.name).run();
-    }
+    if (status === "failed") await this.recordLatestRun(current.finished_at!);
+  }
+
+  private async recordLatestRun(finishedAt: string) {
+    await this.env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(finishedAt, this.name).run();
   }
 }
