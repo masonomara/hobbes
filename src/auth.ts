@@ -34,6 +34,9 @@ export async function requireMember(request: Request, env: Env, siteId: string):
 }
 
 // Cookies ride along on cross-site POSTs and WebSocket upgrades; Origin is how we refuse them.
+// A plain GET or HEAD changes nothing, and same-origin ones carry no Origin header.
 export function checkOrigin(request: Request, env: Env): Response | null {
+  const readOnly = (request.method === "GET" || request.method === "HEAD") && request.headers.get("Upgrade") !== "websocket";
+  if (readOnly) return null;
   return request.headers.get("Origin") === env.APP_ORIGIN ? null : new Response("Forbidden", { status: 403 });
 }

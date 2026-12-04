@@ -26,10 +26,8 @@ export default {
       return routed ?? new Response("Not found", { status: 404 });
     }
 
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      const denied = checkOrigin(request, env);
-      if (denied) return denied;
-    }
+    const denied = checkOrigin(request, env);
+    if (denied) return denied;
 
     const site = sitePattern.exec(request.url);
     if (site && request.method === "GET") {

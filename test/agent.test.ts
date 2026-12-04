@@ -44,6 +44,14 @@ describe("agent routing", () => {
     expect((await connect(siteId, outsider.cookie)).status).toBe(404);
   });
 
+  it("lets a member's plain GET through without an Origin header", async () => {
+    const { siteId, cookie } = await ownerOfNewSite();
+    const res = await exports.default.fetch(
+      new Request(`http://example.com/agents/site-agent/${siteId}`, { headers: { Cookie: cookie } }),
+    );
+    expect(res.status).not.toBe(403);
+  });
+
   it("returns 403 on the agent route with a wrong Origin", async () => {
     const { siteId, cookie } = await ownerOfNewSite();
     const res = await exports.default.fetch(

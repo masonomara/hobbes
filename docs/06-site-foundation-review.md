@@ -20,7 +20,7 @@ At review time, `npm run typecheck` passes and `npm test` passes (3 files, 18 te
     - Files: `src/site-agent.ts`, `test/agent.test.ts`
     - Check: new test: D1 write failing on `complete` leaves the run `running`, so `fail` can still mark it `failed` (fails first)
 
-4. [ ] **The Origin check also runs on plain HTTP agent requests, and same-origin GETs don't send Origin.** `src/index.ts:12-14` runs `checkOrigin` from both `onBeforeConnect` and `onBeforeRequest`. Browsers send `Origin` on WebSocket upgrades and cross-origin requests, but not on same-origin `GET`s. So any later HTTP `GET` from the app to `/agents/site-agent/:id` gets `403`. Nothing calls that path today. This is as planned (`05` lines 205-209), so it's a plan-level nit.
+4. [x] **The Origin check also runs on plain HTTP agent requests, and same-origin GETs don't send Origin.** `src/index.ts:12-14` runs `checkOrigin` from both `onBeforeConnect` and `onBeforeRequest`. Browsers send `Origin` on WebSocket upgrades and cross-origin requests, but not on same-origin `GET`s. So any later HTTP `GET` from the app to `/agents/site-agent/:id` gets `403`. Nothing calls that path today. This is as planned (`05` lines 205-209), so it's a plan-level nit.
     - Files: `src/auth.ts`, `src/index.ts`, `test/agent.test.ts`
     - Check: new test: plain `GET` to the agent route with no `Origin` is not `403`; existing 403 tests still pass (fails first)
 
