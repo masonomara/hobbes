@@ -303,7 +303,7 @@ export class AnalysisWorkflow extends AgentWorkflow<SiteAgent, { runId: string }
 
 ### Success State checks (copied from `01-goal.md`)
 
-- [ ] A new user enters a URL and sees a scorecard with findings, with no repo connected. *(This feature proves the path under it: a member can start an analysis on a site with no repo, watch its status change live over the agent's WebSocket, and the run's result lands in the site's own storage. The URL entry, scorecard, and findings come with later Phase 1 features.)*
+- [x] A new user enters a URL and sees a scorecard with findings, with no repo connected. *(This feature proves the path under it: a member can start an analysis on a site with no repo, watch its status change live over the agent's WebSocket (`test/workflow.test.ts`, "live progress"), and the run's row lands in the site's own storage. The URL entry, scorecard, and findings come with later Phase 1 features. Writing captures to R2 (`FILES`) also waits for *First scan with live progress*, because `measure` can't produce any yet.)*
 
 From Business Rules (`01-goal.md` line 348): **Every limit is enforced server-side.** Here: one active analysis per site.
 

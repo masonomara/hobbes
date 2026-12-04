@@ -45,7 +45,7 @@ At review time, `npm run typecheck` passes and `npm test` passes (3 files, 18 te
 
 ### Missed tasks
 
-9. [ ] **The Success State check is still unticked, and nothing tests its "watch live" part.** `docs/05-site-foundation-plan.md:306` says this feature proves that a member can "watch its status change live over the agent's WebSocket, and the run's result lands in the site's own storage." No test keeps a socket open while a run goes `queued → running → failed/complete`. The only socket test (`test/agent.test.ts:59`) sees the initial `{ run: null }`. Nothing writes to R2 (`FILES`), because `measure` always throws. The item should either get a broadcast test, or its note should say which part is deferred.
+9. [x] **The Success State check is still unticked, and nothing tests its "watch live" part.** `docs/05-site-foundation-plan.md:306` says this feature proves that a member can "watch its status change live over the agent's WebSocket, and the run's result lands in the site's own storage." No test keeps a socket open while a run goes `queued → running → failed/complete`. The only socket test (`test/agent.test.ts:59`) sees the initial `{ run: null }`. Nothing writes to R2 (`FILES`), because `measure` always throws. The item should either get a broadcast test, or its note should say which part is deferred.
     - Files: `test/workflow.test.ts`, `docs/05-site-foundation-plan.md`
     - Check: new test: a socket sees `queued → running → failed`, and the run row is in the site's agent storage
 

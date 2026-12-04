@@ -1,5 +1,6 @@
-import { introspectWorkflow } from "cloudflare:test";
+import { introspectWorkflow, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
+import { getAgentByName } from "agents";
 import { describe, expect, it } from "vitest";
 import { addMember, seedSite, seedUser } from "./seed";
 
@@ -58,5 +59,39 @@ describe("analysis workflow", () => {
     const second = await startRun(siteId, cookie);
     expect(second.status).toBe(202);
     expect(((await second.json()) as { runId: string }).runId).not.toBe(first.runId);
+  });
+});
+
+describe("live progress", () => {
+  it("shows a member's open socket each status of a run, and keeps the run in the site's storage", async () => {
+    const { siteId, cookie } = await ownerOfNewSite();
+    const res = await exports.default.fetch(
+      new Request(`http://example.com/agents/site-agent/${siteId}`, {
+        headers: { Upgrade: "websocket", Cookie: cookie, Origin: env.APP_ORIGIN },
+      }),
+    );
+    const ws = res.webSocket!;
+    const statuses: (string | null)[] = [];
+    const finished = new Promise<void>((resolve) =>
+      ws.addEventListener("message", (e) => {
+        const message = JSON.parse(String(e.data)) as { type: string; state?: { run: { status: string } | null } };
+        if (message.type !== "cf_agent_state") return;
+        const status = message.state?.run?.status ?? null;
+        statuses.push(status);
+        if (status === "failed") resolve();
+      }),
+    );
+    ws.accept();
+
+    const { runId } = (await (await startRun(siteId, cookie)).json()) as { runId: string };
+    await finished;
+    ws.close();
+
+    expect(statuses).toEqual([null, "queued", "running", "failed"]);
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    const row = await runInDurableObject(stub, (_agent, ctx) =>
+      ctx.storage.sql.exec("SELECT status, raw_prefix FROM analysis_runs WHERE id = ?", runId).one(),
+    );
+    expect(row).toEqual({ status: "failed", raw_prefix: `sites/${siteId}/runs/${runId}/raw/` });
   });
 });
