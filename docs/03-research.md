@@ -4,7 +4,7 @@ Merges the two research docs written since `01-goal.md` (there is no scope doc y
 - **R** = `docs/02-research.md`: architecture, data model, services, hardest parts, risks.
 - **C** = `docs/02-competitors-research.md`: competitors, what to steal, the simplicity filter, hypotheses.
 
-Merged 2026-12-03. The inputs are unchanged. A citation like (R:49) or (C:64) points to that line in the input, which holds the full context and any links not repeated here.
+Merged 2026-12-03; notes addressed 2026-12-04. The inputs are unchanged. A citation like (R:49) or (C:64) points to that line in the input, which holds the full context and any links not repeated here.
 
 Labels carry over from the inputs:
 - **(verified)**: confirmed by the linked source on 2026-12-03. Prices and limits change; re-check before `/scope` commits to a number.
@@ -14,24 +14,46 @@ Labels carry over from the inputs:
 - **(decided)**: you decided it in your notes on an input or the goal.
 - **(merge)**: a call made in this doc, where the inputs disagree or only make sense together.
 
+## The bar
+
+Linear's website and Apple Notes: a simple purpose, simple design, simple architecture, and simple implementation. Every decision must improve UX, DX, and AX at once, without breaking anything (decided). Each merged pick below was checked against it:
+
+| Pick | UX (the site owner) | DX (the customer's developers, and you building Hobbes) | AX (the agents) |
+| --- | --- | --- | --- |
+| A PR bot for the full loop (§1) | One place to see what's wrong and one click to a fix | A bot that opens small PRs is a model developers already trust | One system per job keeps each run small |
+| The first scan is the full measurement (§3.4) | The first number never gets revised | The first scan is the baseline every before/after compares to | Plans start from stable data |
+| Four stages, two roles (§3.2) | A guidance card beats a bad PR | PRs arrive passing their checks | One job per run; the tool, not the model, judges the fix |
+| Credentials outside the agent (§3.3) | A compromised run can't touch the store | Nothing to configure | Smaller blast radius |
+| Logged-in flows with blocked actions (§3.5) | Real flows get tested, and nothing is ever bought | One test account, no scripts | Code blocks payments, not the prompt |
+| GitHub required, with a guided setup (D2) | One guided flow | Every fix is a diff in a repo they own | One code path: git |
+| Free fixes while Hobbes learns (§3.7) | Value before paying | Try it on a real repo with no purchase | The same pipeline for free and paid fixes |
+| The script only on request (§3.6) | Nothing lands on the site unasked | The repo stays untouched until they say so | No change |
+
+Where the bar strains: a Shopify merchant who isn't in GitHub yet has two manual steps before the first fix, which are moving the theme into GitHub (D2) and creating the crawler signature (R:23). Hobbes keeps both inside one guided flow on hobbes.com.
+
 ---
 
 ## 1. Recommendation
 
 **Build Hobbes as a PR bot for site quality, like Renovate is for dependencies (decided, C:15), on Cloudflare, with Hobbes-owned measurement in a container, the fix agent run as the Claude Agent SDK in a Cloudflare Sandbox under Hobbes's own API key, and every deploy and revert done as a GitHub merge (decided, R:29).** The full loop is the product: measure the live site → group the findings → open a small PR that passes checks → measure → deploy → re-measure. Each piece alone is commoditized or free (C:15).
 
-Pitch (proposed, C:17): **Hobbes finds what's wrong with your site, fixes it in a PR, and proves the fix with numbers before you deploy.** The merge found that the last clause isn't true on Shopify in the first release: Shopify gets a production before/after only (R:372). See §3.1 and decision D3.
+Pitch (proposed, C:17): **Hobbes finds what's wrong with your site, fixes it in a PR, and proves the fix with numbers before you deploy.** The merge found that the last clause isn't true on Shopify in the first release: Shopify gets a production before/after only (R:372). So on Shopify the pitch says "proves the fix with numbers after deploy, with one-click revert" (decided, D3; §3.1).
+
+The first launch follows this research, casts a wide net, and adjusts to user feedback (decided). Any site can get a free scan, every buyer type can sign up, and the free tier gives fixes away while Hobbes collects users and tests its hypotheses (D1, D3, D4).
 
 The merged shape:
 
 1. **Infrastructure** (R:33–53): Workers for the API and webhooks; D1 for accounts, memberships, billing, and the site list; one Agents SDK Durable Object per site holding that site's SQLite data, schedule, and live progress; R2 for raw captures, stage docs, and screenshots; Workflows for each analysis and fix job; Workers Analytics Engine for `<Hobbes />` beacons. Split by site from day one (R:143–159).
-2. **Measurement, Hobbes-owned** (R:50, C:30): Hazel's Python tools ported unchanged into a container with pinned Chrome, Lighthouse 13.x, full axe-core, and a pinned SiteOne v2.x. 5 runs per page and device, median plus range stored, causes reported ahead of timings (R:175–191). PSI and CrUX stay optional cross-checks (R:72, R:197).
+2. **Measurement, Hobbes-owned** (R:50, C:30): Hazel's Python tools ported unchanged into a container with pinned Chrome, Lighthouse 13.x, full axe-core, and a pinned SiteOne v2.x. 5 runs per page and device, median plus range stored, causes reported ahead of timings (R:175–191). The first scan of a URL uses the same full measurement; there is no quick scan (decided, §3.4). PSI and CrUX stay optional cross-checks (R:72, R:197).
 3. **One fix pipeline** (merge of R:254–261 and C:31–38; see §3.2): fixability gate → research (read-only) → plan → build → re-run each finding's deterministic check and drop changes that fail it → diff review → platform checker and tests → PR → capped CI-retry commits. Each stage is a fresh Agent SDK `query()` that reads the previous stage's doc; only build can write. A complexity threshold turns a finding into a guidance card instead of code, and a never-touch list bars risky UI patterns. Start every stage on Claude Sonnet 5.5 behind AI Gateway; upgrade a stage to Opus 5.5 only where its checks fail too often (decided, R:51).
 4. **Credentials stay out of the agent's reach** (merge, §3.3): Hobbes's Anthropic key is attached by the Worker on the way out (R:261); the GitHub installation token is used by deterministic code to clone and push, not by the agent (C:418).
 5. **PR-bot habits developers trust** (C:39–44, C:356–357): one persistent findings list with "Fix selected" and "Won't fix"; stable finding IDs that dedupe and reopen on regression; grouped system PRs; a confidence block on every PR; self-pause when PRs go ignored; a prompt export per finding; the priority formula and each finding's file and line shown on the Findings screen.
 6. **Never say "compliant"** (decided, C:45, R:265), with a deterministic banned-word check on every PR body, report, and email (C:254).
-7. **Price** (decided, R:81, C:50–54): a per-site subscription in the $49–$150/month band with a monthly fix allowance; fixes beyond it metered under one hard cap the owner can see. Stripe subscriptions plus meters, with Stripe Managed Payments as merchant of record (R:312–314).
-8. **First buyer**: agencies and freelancers who keep clients' Shopify themes in GitHub (R:362, C:55), pending the check `/scope` owes (decision D1).
+7. **Price** (decided, R:81, C:50–54): a per-site subscription in the $49–$150/month band with a monthly fix allowance; fixes beyond it metered under one hard cap the owner can see. Stripe subscriptions plus meters, with Stripe Managed Payments as merchant of record (R:312–314). The free tier includes a small monthly allowance of patch fixes (decided, §3.7).
+8. **Buyers: a wide net** (decided, D1): agencies, freelancers, in-house teams, and merchants, all on the same account model. Hobbes watches who signs up, connects a repo, merges, and pays, and narrows from there. Both inputs expect agencies and freelancers to lead (R:362, C:55).
+9. **GitHub is required for fixes** (decided, D2). hobbes.com includes an in-product guide for moving a Shopify theme into GitHub, so merchants without a developer can still connect.
+10. **UX Swarm beta covers logged-in flows** (decided, §3.5): a test account's saved session, with checkout and payments blocked by code.
+11. **`<Hobbes />` ships only when the owner asks** (decided, §3.6).
 
 ---
 
@@ -65,7 +87,7 @@ The merged shape:
 
 - **C:** the first value add is "every PR carries a measured before/after from its preview" (C:64), and it's in the pitch (C:17). H1b rests the moat on preview measurement (C:500).
 - **R:** Shopify per-PR previews are hard: branches are connected to themes by hand; the CLI can push an unpublished theme but needs a Theme Access password ([Shopify CI/CD](https://shopify.dev/docs/storefronts/themes/tools/cli/ci-cd)); preview URLs can redirect under Lighthouse because `preview_theme_id` is stripped ([thread](https://community.shopify.dev/t/automatically-generate-theme-preview-links/24376)) (R:284). So the first Shopify release measures production before and after deploy only (Q7, R:372). Previews are free on Vercel, Netlify, and Cloudflare (R:284).
-- **Pick (merge):** keep Shopify first and production-only before/after, as R resolved, but change the pitch for Shopify to "proves the fix with numbers after deploy, with one-click revert" until a Shopify preview spike passes. Don't market preview proof on a platform where it doesn't run.
+- **Decided (D3):** keep Shopify first and production-only before/after, as R resolved, but change the pitch for Shopify to "proves the fix with numbers after deploy, with one-click revert" until a Shopify preview spike passes. Don't market preview proof on a platform where it doesn't run.
 - **Why:** C's own "Where Hobbes wins" table is the marketing source, and a promise the first release can't keep is the fastest way to lose trust. A possible route C surfaced: Accessibility Audit & Code Fix writes fixes to a duplicate theme (C:314). Hobbes could push the PR branch to an unpublished theme and measure that, using the owner's Theme Access password, without needing `themePublish`'s case-by-case exemption (R:52), which only gates publishing (inferred; the redirect report still needs testing). This is decision D3.
 
 ### 3.2 The fix pipeline's shape
@@ -86,28 +108,41 @@ The merged shape:
 
 - **C:** a URL is the whole signup and the first scorecard shows in under 60 seconds (proposed, C:49); open check whether one Lighthouse run plus a light crawl fits (C:483).
 - **R:** a full analysis is 3 pages × 2 devices × 5 runs, ~25 s per run, and never two Lighthouse runs at once on one machine (R:59, R:184–185). Before proof of control, only one passive analysis runs (R:370). Unsigned bots on Shopify get "verify your connection" pages since 2026-05-07 (R:285), and a challenge page must fail the run, not be scored (R:335).
-- **Pick (merge):** a quick first scorecard (one run per device on the entered URL, runs spread across containers), labeled as a quick scan, replaced by the full 5-run analysis when it lands.
-- **Why:** both goals survive: speed for the first impression, stable numbers for anything that becomes a before/after. Open: on Shopify, before the merchant creates a crawler signature, the quick scan may hit a challenge page. Decision D5.
+- **Decided: the robust version.** The first scan of a URL is the full measurement: 5 runs per device, median and range, plus axe, headers, and TLS. There's no quick scan. Two containers run at once, one per device, each doing its 5 runs back to back. That takes about 2 minutes (5 × ~25 s plus a 1–3 s cold start) and costs about $0.01 in compute (inferred, from R:59 and R:173). The 60-second target is dropped.
+- **Why:** a quick number that later changes would teach the owner that Hobbes's numbers move, and the before/after is the product's proof (R:182). Running every run at once in parallel could finish faster, but 10 page loads at the same moment from datacenter IPs is exactly what Shopify's bot limits catch (R:285, R:335), and it breaks R's politeness rule (R:73) (inferred).
+- **How the wait stays short in feel (inferred):** live progress shows each run as it lands. Deterministic findings that don't depend on timing (axe failures, missing headers, page weight, render-blocking resources) appear after the first run, because they don't wobble (R:186). The score appears once, when all 5 runs finish.
+- **Capacity:** at 1 vCPU per container, the account's 100-vCPU limit (R:173) allows about 50 first scans at once. Beyond that, scans queue with a visible position (inferred).
+- Shopify stores without a crawler signature: see D5.
 
 ### 3.5 Logged-in pages in the UX Swarm beta
 
 - **C:** keep `auth_context` storage state "for the UX Swarm beta" and for scans (C:409, C:432).
 - **R:** the beta covers public golden paths only; logged-in flows come later (decided, carry to `/scope`) (R:83, R:325). Shopify customer login and checkout sit behind hCaptcha and Cloudflare verification ([forum](https://community.shopify.dev/t/automated-e2e-tests-for-logged-in-checkout-and-customer-account-ui-extensions-get-stuck-on-hcaptcha-cloudflare-verification-whats-the-supported-approach/38209)), so the beta stops before checkout (R:328).
-- **Pick:** R. It's your decision, and the captcha evidence backs it. Storage state is the method when logged-in flows arrive.
+- **Decided: C, with dangerous actions blocked.** The UX Swarm beta and scans both reach logged-in pages through a saved browser session. This replaces R's earlier "public paths only" decision.
+  - **Test account only.** The owner adds a dedicated test account, never a real customer's (`01-goal.md`, UX Swarm). Hobbes logs in once, saves the Playwright storage state, reuses it, and logs in again when it expires (C:95, [Playwright auth](https://playwright.dev/docs/auth)). Credentials and saved sessions are encrypted per site, with the master key as a Workers secret (R:329).
+  - **Code blocks the dangerous actions, not the persona prompt.** The browser's request routing aborts checkout submission, payment, order placement, account or data deletion, email or password changes, and form posts that would message a real person (contact, reviews, newsletter). Reaching checkout counts as completing the golden path. This puts Hobbes's hard line in code: it never purchases, messages a real person, or deletes important work (`01-goal.md`, Business Rules) (inferred).
+  - **Shopify sign-in is an emailed code.** New customer accounts sign in with a one-time six-digit code sent by email, with no password, and legacy password accounts are deprecated (verified 2026-12-04: [Shopify customer accounts](https://help.shopify.com/en/manual/customers/customer-accounts), [compare features](https://help.shopify.com/en/manual/customers/customer-accounts/upgrade/compare-features), [changelog, 2026-02-26](https://changelog.shopify.com/posts/legacy-customer-accounts-are-now-deprecated)). So the test account's email should be an inbox Hobbes reads, for example a per-site address routed to a Cloudflare Email Worker that hands the code to the login step (inferred; verify Email Workers before `/plan`).
+  - **The captcha risk remains.** Shopify's login and checkout can show hCaptcha or Cloudflare verification to automated browsers (R:328). If the login step gets challenged, the fallback is for the owner to sign in once in a browser session Hobbes hosts, and Hobbes saves that session (inferred). Spike both login routes before committing the beta.
+- **Why:** C's storage-state method is proven by GitHub's scanner (C:95), and logged-in flows are where much of the real friction is. Blocking dangerous actions in code keeps the hard line without asking the persona agents to behave.
 
 ### 3.6 "Nothing added to the repo" vs the `<Hobbes />` install PR
 
 - **C:** "One install, zero files in the repo"; "the first thing Hobbes puts in the repo is a real fix" (C:66, C:279).
 - **R:** every repo change Hobbes needs, including the script tag in `layout/theme.liquid` or the app shell, arrives as a Hobbes PR the owner merges (Q6, R:221, R:371).
-- **Pick (merge):** no config files ever; the script tag is product code, offered as an optional PR only after the first fix PR. The first Hobbes PR is always a fix.
-- **Why:** it keeps C's DX promise and R's install path. Decision D6 if you want the script earlier.
+- **Decided: only when the owner asks** (D6). The dashboard offers the script as one button. Hobbes opens the install PR only when the owner clicks it, and never adds config files.
+- **What follows (inferred):** runtime-error bug jobs and Hobbes's own field data exist only for sites that opt in. Every other site uses lab data plus CrUX where CrUX has data (R:197). The first Hobbes PR is a fix unless the owner asks for the script first.
 
 ### 3.7 A free tier with fixes
 
 - **C:** Seology's free plan includes 200 fixes/month and Accessibility Audit & Code Fix has 10 free credits, so a free Hobbes tier with no fixes "looks stingy"; a free tier with a few small fixes may be needed (C:376, C:503).
 - **R / goal:** free = one analysis with the top findings; fixes cost ~$1.50–$10 each in tokens (R:62), and fixes are what cost money (R:66).
-- **Pick (merge):** no recurring free fixes until the first real fixes log their cost; consider a one-time trial fix per site.
-- **Why:** Seology's free fixes are SEO field edits, not agent-written code (C:376). Decision D4.
+- **Decided: lean generous** (D4). The free tier includes a small monthly allowance of patch fixes per site, to collect users and test the hypotheses (H1a, H4, H5). This replaces the goal's "free = one analysis" hypothesis.
+- **How the cost stays bounded (inferred):**
+  - `/scope` sets the allowance once the first real fixes log their cost (Q10). At R's ~$1.50–$10 per fix (R:62), each free fix is a real expense.
+  - The spend cap from §3.9 sits at the free allowance, so a free site can't run past it.
+  - One global monthly budget for free fixes pauses new free fixes when it's spent, and the dashboard says so.
+  - Free fixes need the GitHub App and proof of control (R:365–368), which limits abuse from throwaway sites.
+- **Why:** Seology gives away 200 small fixes a month and Accessibility Audit & Code Fix gives away 10 credits (C:376), so a free tier without fixes looks stingy. What the free users do is the cheapest test of whether people want the full loop (H1a).
 
 ### 3.8 Which value adds lead the marketing
 
@@ -311,15 +346,23 @@ Three cheap checks move most of the table: the per-fix cost from Hazel, the shar
 - Whether Shopify accepts a third party's own signature keys.
 - DebugBear's prices; whether Hyperspeed edits theme files; Vercel Agent figures beyond excerpts; the Copilot plan price the scanner needs; Accessibility Audit & Code Fix's engine; whether Seology's free plan opens GitHub PRs; what Agent Sean's "verify" measures.
 - That AGPL rules out reusing Renovate or Agent Sean code (confirm with counsel).
-- Whether the quick scan fits in 60 seconds on a typical Shopify page; the share of Shopify stores using the GitHub integration; the real per-fix token cost.
+- How often a full first scan (two devices at once) gets challenged on an unsigned Shopify store; the share of Shopify stores using the GitHub integration; the real per-fix token cost.
+- Whether a Cloudflare Email Worker can receive Shopify's login codes for a test account, and whether Shopify's login challenges automated browsers (§3.5).
 
 ---
 
 ## 5. Decisions you need to make
 
-- [ ] **D1. Who is the first buyer?** Agencies and freelancers with themes in GitHub (both inputs lean here, H2 45%), Shopify merchants through the App Store (H3 25%), or in-house teams at mid-size brands (untested). Cheapest evidence: five agency interviews and the share of GitHub-connected Shopify themes. *Blocks*: `/scope`, the onboarding flow, pricing tiers, the pitch.
-- [ ] **D2. Does a no-GitHub Shopify-app path belong anywhere on the timeline?** Seology and Accessibility Audit & Code Fix prove it works (store fields through the API, or a duplicate theme), but it conflicts with the decided GitHub App model and with "fixes in source, reviewable" (C:56, C:486). *Blocks*: `/scope`'s platform roadmap, whether `sites.repo_*` stays optional in the data model, H3.
-- [ ] **D3. What does Shopify's first release promise as proof?** (a) Production before/after plus one-click revert, with preview proof marketed only on Vercel, Netlify, and Cloudflare (my pick, §3.1); (b) spike unpublished-theme previews with the owner's Theme Access password before launch and keep the "before you deploy" pitch if it works; (c) launch on the git hosts first, where previews are free, and bring Shopify second. *Blocks*: the pitch line, the first-release feature list, the platform order, the review flow.
-- [ ] **D4. Does the free tier include fixes?** None (the goal's hypothesis), a one-time trial fix per site (my pick, §3.7), or a few small fixes a month (C's suggestion to match Seology). Real per-fix cost is unknown until the first fixes log it (Q10). *Blocks*: pricing tiers, the Stripe design, cost exposure, the signup flow.
-- [ ] **D5. What does a URL-only scan do on Shopify before the merchant creates a crawler signature?** Unsigned requests may get challenge pages (R:285). Options: run it and show "blocked, add a signature" when challenged; send Shopify users straight to the one guided signature step; or scan only after signup. Also confirm the quick-scan-then-full-analysis split (§3.4). *Blocks*: the "URL → scorecard" first impression, onboarding order, container sizing.
-- [ ] **D6. When does the `<Hobbes />` install PR go out?** After the first fix PR (my pick, §3.6), at repo connect, or only when the owner asks. *Blocks*: the install flow, the "first PR is a real fix" promise, when runtime-error bug jobs can start.
+You decided all six in your notes on 2026-12-04. The rule across them: the first launch follows this research and casts a wide net, and feedback can change any of these later (decided).
+
+- [x] **D1. Who is the first buyer? Decided: a wide net.** Sign up agencies, freelancers, in-house teams, and merchants. The account model already serves all of them (`01-goal.md`, User Roles), and the URL scan works on any site. Hobbes records which kind of account signs up, connects a repo, merges a PR, and pays, and narrows the pitch to whoever converts (inferred: sites per account separates agencies from single-site owners without asking a signup question). Both inputs still expect agencies and freelancers to lead (H2, 45%). *Unblocks*: `/scope`, the onboarding flow, the pitch. *Still open*: the five agency interviews and the share of GitHub-connected Shopify themes, now as checks on the launch, not gates before it.
+- [x] **D2. Does a no-GitHub Shopify-app path belong on the timeline? Decided: no. Fixes need GitHub, and hobbes.com includes an in-product guide for moving a Shopify theme into GitHub.** What the guide has to cover (verified 2026-12-04):
+  - Connecting: in the theme library, Add theme → Connect from GitHub, then pick the account, the repo, and the branch. Only repos the merchant can write to qualify. A disconnected branch can't be reconnected to the same theme; reconnecting adds a new theme ([Shopify GitHub integration](https://shopify.dev/docs/storefronts/themes/tools/github)).
+  - Getting the live theme into a repo: Shopify publishes no one-step path. The known route is to download the live theme (Shopify emails a link) or pull it with the Shopify CLI, commit the files to a new repo, then connect the branch. That creates a new theme in the library, which the merchant publishes once Shopify finishes syncing ([community thread](https://community.shopify.com/t/how-do-i-push-an-existing-theme-to-a-github-repo/638322); Shopify's own guidance is to connect `main` and publish the resulting theme: [version control](https://shopify.dev/docs/themes/best-practices/version-control)).
+  - Caveats: the integration supports only Shopify's default theme folder structure, and one report says files added with `shopify theme push` can be missing from the commit ([thread](https://community.shopify.dev/t/github-integration-ignores-new-files-added-via-shopify-theme-push/37428)).
+  - Publishing the connected copy changes the live store, so the guide should have the merchant preview it first (inferred).
+  - *Unblocks*: `/scope`'s platform roadmap. `sites.repo_*` stays optional, because a site exists for its free scan before a repo is connected, but every fix requires it. H3 (an App Store path) drops out of the first launch.
+- [x] **D3. What does Shopify's first release promise as proof? Decided: (a).** On Shopify, a production before/after plus one-click revert. Preview proof is marketed only where it runs: Vercel, Netlify, and Cloudflare (§3.1). The Shopify preview spike (unpublished theme with the owner's Theme Access password) stays open as the next step if users ask for proof before deploy. Since any site can get a free scan, signups from other platforms show which platform to add next (inferred). *Unblocks*: the pitch line, the first-release feature list, the review flow.
+- [x] **D4. Does the free tier include fixes? Decided: yes, generously.** A small monthly allowance of patch fixes per site, bounded as described in §3.7. *Unblocks*: pricing tiers and the Stripe design. *Still open for `/scope`*: the allowance's size and the global free budget, once the first fixes log their cost.
+- [x] **D5. What does a URL scan do on Shopify before the merchant creates a crawler signature? Decided: run it for anyone, and be honest when Shopify blocks it.** Hobbes runs the full scan (§3.4), signed with its own Web Bot Auth keys anyway (R:291). If a run hits a challenge page, Hobbes fails that run instead of scoring it (R:335) and says plainly that Shopify blocked the scan. For the store's owner, it shows the one guided step to create the crawler signature. *Unblocks*: the first impression and the onboarding order. *Still open*: how often an unsigned scan gets challenged (§4.14).
+- [x] **D6. When does the `<Hobbes />` install PR go out? Decided: only when the owner asks** (§3.6). *Unblocks*: the install flow. Runtime-error bug jobs start only on sites that opted in.
