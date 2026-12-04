@@ -47,28 +47,30 @@ This repo has no code for the new product yet. It holds `PROTOCOL.md`, the `.cla
 
 ## Agent Process (proposed)
 
-Hobbes's non-deterministic work is a private, server-side port of claude-setup, with the customer (or a Hobbes operator) in the gate role. Hobbes v1 already has the same shape: numbered stage files, human-owned context, templates per stage, and the filesystem as state.
+Hobbes's non-deterministic work is a private, server-side port of claude-setup. Automated checks replace claude-setup's human gates: the customer's only required review is the PR itself (decided). Hobbes v1 already has the same shape: numbered stage files, templates per stage, and the filesystem as state.
 
 | claude-setup | Hobbes on a customer site |
 | --- | --- |
-| Frame: `/frame-code`, the goal template | Onboarding: Hobbes drafts the site's goal (mission, context, development commands) from the repo and the live site, marks each claim (code) or (inferred), and the owner confirms it [NOTE: seems like a lot of work for someone to get feedback back and confirm it, maaybe jsut make it and nto weigh it so heavily?]|
-| `/research-code`, `/research-system` | Codebase research per site, stored server-side and reused by every later job [NOTE: just need to be concious of it ever changing based on new fetures and whatnot] |
-| `/research-bug <symptom>` → `/fix` | The bug path. A symptom (a failing check, a `<Hobbes />` runtime error, a UX Swarm friction point, or text the user types) → a research doc of confirmed causes with file:line → the user deletes any cause they doubt → a fix with a failing test first → a PR |
-| `/research-market`, `/research-goal` | Server-side research for the client: how comparable sites score, convert, and price. A recurring report Hobbes can sell [NOTE: im not locked into this idea but i like the idea of findign more ways to make some cash]|
-| `/scope` | A site roadmap: phases of fixes and features, with a release line [NOTE: might be a tad out of scope for the minor and patch versions of this project]|
-| `/plan` + `/notes` | The plan appears in the dashboard. The owner adds notes as comments, Hobbes revises until none remain, then builds. Approval is optional on lower-risk patch jobs [NOTE: got to keep it optional, again nto a huge fan of requiring feedback or open ended questiosn or heavy review workflows, at most maybe a few open questions]|
+| Frame: `/frame-code`, the goal template | Onboarding: Hobbes drafts the site's goal (mission, context, development commands) from the repo and the live site and uses it right away. The owner never has to confirm it, and can edit it any time (decided). Jobs treat the draft as a hint, not a contract |
+| `/research-code`, `/research-system` | Codebase research per site, stored server-side and reused by later jobs. Each research doc records the commit it read. Before a job uses it, Hobbes re-reads the parts whose files changed since that commit, so new features don't leave it stale |
+| `/research-bug <symptom>` → `/fix` | The bug path. A symptom (a failing check, a `<Hobbes />` runtime error, a UX Swarm friction point, or text the user types) → a research doc of confirmed causes with file:line → a fix with a failing test first for each confirmed cause → a PR. Unconfirmed causes are left out of the fix |
+| `/research-market`, `/research-goal` | An idea, not a commitment: server-side research for the client (how comparable sites score, convert, and price), sold as a recurring report for extra revenue |
+| `/scope` | Only in the major release, where Hobbes builds larger features. Patch and minor jobs skip it |
+| `/plan` + `/notes` | Hobbes plans and builds without waiting. The owner can open the plan's key points and add a note, but never has to (decided). A job asks at most a few questions, each with a default, so it never blocks on an answer |
 | `/build`, then `/diff-review` | Execute, then a second agent run reviews the diff against the plan before the PR opens |
 | `/refine` | An optional cleanup job with behavior unchanged |
 | `/security` | Security review as an analysis type |
-| `/launch` | The deploy checklist: Hobbes does its share and lists the owner's steps [NOTE: this is good if the owner needs to do anything, good call out]|
+| `/launch` | The deploy checklist, shown only when the owner has steps to take (decided): Hobbes does its share and lists the owner's steps |
 | `/concise` | Tightens customer-facing reports |
 | `CLAUDE.md` | The agent's standing rules on every run |
 | The Stop hook (typecheck and lint) | The platform's checker (for example Shopify Theme Check, `tsc`, `eslint`) gates every PR |
 | Model · effort per stage | A model per stage: the Claude baseline for research and planning, cheaper models where deterministic checks catch their mistakes |
 
-The shortcuts become job types sized by risk: a small change runs plan-then-build in one job, a bug runs the bug path, and a feature runs scope → plan → build → diff-review.
+The shortcuts become job types sized by risk: a patch runs plan-then-build in one job, a bug runs the bug path, a minor feature runs plan → build → diff-review, and a major feature adds scope first.
 
-What carries over unchanged: a gate before code changes, docs as state, a fresh context per stage (each stage is its own agent run that reads the docs), a failing test before each bug fix, no weakened tests, and real checks before "done". [NOTE: we dont want the docs to be given out to users, docs shoudl stay server-side and hidden from users, maybe only key points or something they can see]
+What carries over unchanged: checks before a PR opens (tests, the platform checker, re-measurement, and the diff review must pass), docs as state, a fresh context per stage (each stage is its own agent run that reads the docs), a failing test before each bug fix, no weakened tests, and real checks before "done".
+
+The stage docs stay server-side and hidden from users (decided). Users see only key points: a short summary in the PR description and on the dashboard.
 
 ## User Roles (core)
 
@@ -78,7 +80,7 @@ Roles will gain responsibilities as the product's scope grows (decided).
 
 - **Tenant = a website.** Users sign up for a website, and each website can have a few people viewing its results (decided). Roles follow function (decided).
 - **Environments**: each site has more than one environment. The first release supports production plus the preview the platform already makes for each PR (proposed). See Open Questions.
-- **Owner** (decided): signs up, adds the site, installs the GitHub App on its repo, fills in site context, manages billing, invites people, starts fixes, and approves deploys to production.
+- **Owner** (decided): signs up, adds the site, installs the GitHub App on its repo, can edit the site context, manages billing, invites people, starts fixes, and deploys to production.
 - **Member** (decided): sees the dashboard, findings, and fix PRs, and can request a fix. Can't deploy to production, change billing, or remove the site. Whether a Member can deploy to a preview is open.
 - **Hobbes operator** (decided): Hobbes staff an owner grants access for white-label or retainer work, with Member rights plus the ability to run fixes. This role exists because `00-ideation.md` mentions human operators and white-label services.
 - **Account model** (decided): one user account can belong to many sites, so an agency or freelancer can manage several clients. An owner can add a freelancer to a site's team. Billing attaches to the site. A team has a member cap (about 5) before the site needs an upgrade.
@@ -112,7 +114,7 @@ The reference flows come first, each with what to keep and what to improve. The 
 Failure: without the Claude GitHub App, the agent step returns `401`. With the PR permission off, the run fails at PR creation after the full measurement (inferred: `SETUP.md`).
 
 - *Keep*: three context files, each with one job; golden paths declared up front; one config file; failure modes documented with their exact symptoms.
-- *Improve*: one GitHub App install replaces the copying, secrets, label, and workflows. Hobbes detects the platform, URLs, and commands from the repo and sitemap, and drafts the context for the owner to confirm. Setup ends with a check that names the failing step in seconds, instead of failing at PR creation after a full measurement.
+- *Improve*: one GitHub App install replaces the copying, secrets, label, and workflows. Hobbes detects the platform, URLs, and commands from the repo and sitemap, and drafts the context itself. Setup ends with a check that names the failing step in seconds, instead of failing at PR creation after a full measurement.
 
 **Operator runs a cycle**
 1. Actions → *Hobbes cycle* → Run, with an optional effort budget (code).
@@ -122,7 +124,7 @@ Failure: without the Claude GitHub App, the agent step returns `401`. With the P
 Failure: a PSI call that never reaches network idle is marked incomplete rather than retried forever (inferred: `BASELINE.md`). If any capture tool errors, `baseline.py` aborts rather than writing half a scorecard (inferred: `BASELINE.md`).
 
 - *Keep*: numbered stage files as state; deterministic measurement before any LLM; one trigger, one PR; the effort budget; aborting rather than writing half a scorecard.
-- *Improve*: a schedule, a deploy, or a click starts the run, not the Actions UI. Measurement (cheap, frequent) splits from fixing (paid, on request). Progress shows live. Raw captures go to object storage instead of the repo. Each stage runs as its own agent run with an optional gate, and the model per stage is configured, not hard-coded.
+- *Improve*: a schedule, a deploy, or a click starts the run, not the Actions UI. Measurement (cheap, frequent) splits from fixing (paid, on request). Progress shows live. Raw captures and stage docs go to Hobbes's storage instead of the repo. Each stage runs as its own agent run, and the model per stage is configured, not hard-coded.
 
 **Operator publishes, and Hobbes reviews**
 1. The operator merges the PR, publishes on the platform, and adds `published` (code).
@@ -132,7 +134,7 @@ Failure: a PSI call that never reaches network idle is marked incomplete rather 
 Failure: if the label goes on before the site is live, the review measures the old site (inferred: `SETUP.md`).
 
 - *Keep*: a deterministic before/after, posted where developers already look.
-- *Improve*: a deployment event (a GitHub deployment status, a platform webhook, or the dashboard deploy button) triggers the review instead of a label plus a 60-second wait. Hobbes measures the PR's preview before merge, so the owner sees the before/after before production changes. A regression offers a revert PR. [NOTE: we shoudl pretty much always have a revert PR]
+- *Improve*: a deployment event (a GitHub deployment status, a platform webhook, or the dashboard deploy button) triggers the review instead of a label plus a 60-second wait. Hobbes measures the PR's preview before merge, so the owner sees the before/after before production changes. Every Hobbes change that reaches production has a revert ready, one click away (decided).
 
 **Developer runs the CLI**
 1. `swarm <target> <task> [--users N --max-steps N]`. The target is a URL for browser mode or an image for screenshot mode (code: `_resolve_target`).
@@ -142,7 +144,7 @@ Failure: if the label goes on before the site is live, the review measures the o
 Failure: if every agent fails, the CLI exits with "All N agents failed. Check your API key, model…" (code).
 
 - *Keep*: one command, defaults that work with no config, local result history, the cost printed with every run, a failure message that names the likely cause.
-- *Improve (DX and AX)*: a `hobbes` CLI that runs the deterministic analysis locally and reads the site's dashboard results, and an MCP server so the customer's own coding agents can read findings and request fixes (proposed). [NOTE: i dont love the MCP server idea but its cool, not worth throwing away but wouldnt want to see it as a main feature/key integration]
+- *Improve (DX)*: a `hobbes` CLI that runs the deterministic analysis locally and reads the site's dashboard results (proposed). An MCP server for customers' own coding agents is a side idea, never a main feature or key integration (decided).
 
 **Web user runs a swarm**
 1. The user signs in by email code and lands on `/runs/new` (code).
@@ -167,12 +169,12 @@ Failure: an invalid signature returns `400`. A session with no customer or no to
 
 **hobbes.com flows (proposed)**
 1. **Add a site.** The user signs up and enters a URL. Hobbes runs a first deterministic analysis right away, with no repo access, and shows the scorecard. Value comes before setup.
-2. **Connect the repo.** The owner installs the Hobbes GitHub App and picks the repo. Hobbes detects the platform and commands, drafts the site's goal from the repo and live site, and the owner confirms or corrects each field.
+2. **Connect the repo.** The owner installs the Hobbes GitHub App and picks the repo. Hobbes detects the platform and commands and drafts the site's goal from the repo and live site, with no questions asked. The owner can edit it later.
 3. **Install `<Hobbes />`.** The owner adds the script tag. Its first beacon proves site control and starts real-user data.
 4. **Analyze.** Analysis runs on a schedule and after every deploy. The dashboard shows the scorecard, its trend, findings grouped into systems, and the next recommended fix.
-5. **Fix.** A user picks a system, or accepts Hobbes's pick. Hobbes writes the plan, the owner adds notes or approves, Hobbes builds, a second run reviews the diff, and the PR opens with platform checks passing.
+5. **Fix.** A user picks a system, or accepts Hobbes's pick. Hobbes plans, builds, and reviews its own diff without waiting, and the PR opens with platform checks passing and a short summary of what changed and why.
 6. **Bug path.** A user types a symptom or clicks a runtime error. Hobbes runs the bug path from Agent Process.
-7. **Preview and deploy.** Hobbes measures the PR's preview and shows the before/after. The owner deploys from the dashboard, or merges and publishes as usual. Hobbes re-measures production after the deploy event and flags regressions.
+7. **Preview and deploy.** Hobbes measures the PR's preview and shows the before/after. The owner deploys from the dashboard, or merges and publishes as usual. Hobbes re-measures production after the deploy event and flags regressions. A one-click revert stays ready for every deployed change.
 8. **Test the golden paths (beta).** UX Swarm runs personas through each saved golden path and adds friction points to the findings.
 9. **Invite the team.** The owner invites members and freelancers up to the plan's cap.
 10. **Pay.** The owner picks a plan and pays through Stripe.
@@ -201,10 +203,10 @@ These screens come from the reference projects, followed by proposed hobbes.com 
 - **Sites**: every site the user belongs to, with its score, for agencies and freelancers.
 - **Site overview**: the scorecard, its trend, environments, and the next recommended fix.
 - **Findings**: grouped by system, each with its check, evidence, and affected pages.
-- **Fixes** and **Fix detail**: the plan with notes, live progress, the diff review, the PR link, the preview before/after, and the deploy button.
+- **Fixes** and **Fix detail**: the plan's key points, live progress, the PR link, the preview before/after, the deploy button, and the revert button.
 - **Golden paths**: the paths, their measured pages, and UX Swarm runs with step replay.
-- **Context**: the site's goal fields Hobbes drafted, for the owner to edit.
-- **Reports**: shareable and white-label reports, including the before/after history and client research.
+- **Context**: the site's goal fields Hobbes drafted, for the owner to edit if they want.
+- **Reports**: shareable and white-label reports of the before/after history.
 - **Team** and **Billing**.
 - Off-site: the PR, the PR comment, a weekly email digest.
 
@@ -227,10 +229,10 @@ These screens come from the reference projects, followed by proposed hobbes.com 
 
 **hobbes.com mutations (proposed)**
 - Create a site; record the GitHub App installation and repo.
-- Confirm or edit the site's context.
+- Draft the site's context; edit it.
 - Create an analysis run; write its raw captures, scorecard, and findings.
-- Create a fix or bug job; write each stage doc; add and resolve plan notes; approve the plan.
-- Open the PR; record each preview and production deployment; write the before/after review.
+- Create a fix or bug job; write each stage doc server-side; add an optional note to a plan.
+- Open the PR; record each preview and production deployment; write the before/after review; revert a deployed change.
 - Create a golden path; create a UX Swarm run and its results.
 - Invite, remove, or change the role of a team member.
 - Change the subscription; record metered usage.
@@ -270,6 +272,7 @@ Proposed release line, to be decided at `/scope`:
 9. Legal checks.
 10. Dependency checks, specific to the platform: Shopify theme checks for Shopify themes, npm checks for npm projects.
 11. The `<Hobbes />` site script.
+12. Security checks on the site's security measures, beyond the six headers (proposed placement; security is a core part of what Hobbes offers (decided)).
 
 **Can wait:**
 - Platforms beyond the first one
@@ -285,8 +288,8 @@ This first release is large, and a larger release delays the first revenue. To o
 - Framework family expansion, one family at a time, toward everything that can be hosted on GitHub (decided goal).
 - Cheaper models on mechanical stages, gated by safe baselines: deterministic re-measurement, the platform checker, tests, and a Claude diff review must all pass.
 - A regression guard: Hobbes measures the preview of every PR in the repo, not only its own, and comments the before/after.
-- Recurring client research reports (competitors, market, conversion), written server-side.
-- An MCP server and a `hobbes` CLI for customers' own agents and developers.
+- Recurring client research reports (competitors, market, conversion), written server-side, as extra revenue. Not committed.
+- A `hobbes` CLI for customers' developers. An MCP server for their agents, as a side extra only.
 
 The UX Swarm CLI is already public on PyPI and npm (code). Hobbes v1 runs only on the pilot repo (code).
 
@@ -317,12 +320,26 @@ Research will recommend the new codebase's stack. The reference projects use:
 - **Known-good fallback**: the hosted UX Swarm stack (Next.js, FastAPI, Supabase, Railway), already proven in `ux-swarm-private`.
 - Port Hobbes v1's Python tools into a container unchanged first, then replace parts only where research shows a gain.
 
+## Experience Principles (bonus)
+
+The bar is Linear's website and Apple Notes: a simple purpose, simple design, simple architecture, and simple implementation (decided). Every decision must improve UX, DX, and AX at once, without breaking anything (decided). A choice that helps one and hurts another gets reworked or dropped. The checks below are proposed:
+
+- **Purpose**: Hobbes finds what's wrong with a site and fixes it with a PR. Every screen and feature serves that.
+- **UX**: a URL is enough to see a scorecard. A fix takes one click. Hobbes never requires an approval, a form, or an answer before it works; it asks at most a few questions, each with a default. Every deployed change has a one-click revert.
+- **DX**: one GitHub App install, and nothing added to the repo. Each PR is small, passes the repo's own checks, and explains itself in a few lines.
+- **AX**: each agent run has one job and reads its inputs from docs. Deterministic checks verify every agent output. The standing rules stay short.
+- **Architecture**: few moving parts, one infrastructure provider where possible, Hobbes-owned tools, and a port of what works before any rebuild.
+- **Avoid**: required review steps, long onboarding forms, open-ended questions, and dashboards that show data without a next action.
+
 ## Business Rules (bonus)
 
 **Hobbes (new product)**
 - **Deploying needs an explicit user action in the dashboard.** Otherwise a fix stops at the PR (decided).
 - **Deterministic first.** A tool, not an LLM, makes any check a tool can make reproducibly (decided).
-- **Commands stay private.** The agent's commands and templates run only on Hobbes infrastructure (decided).
+- **Commands and docs stay private.** The agent's commands and templates run only on Hobbes infrastructure, and its stage docs stay server-side. Users see key points only (decided).
+- **Hobbes-owned tools first.** Hobbes builds or forks its own tools wherever it can. Third-party services are interim (decided).
+- **Every deployed change can be reverted in one click** (decided).
+- **Hobbes never waits on a human before opening a PR.** Notes and answers are optional; the PR is the only required review (decided).
 - **A golden path is one entity, shared by measurement and UX Swarm** (proposed). It's a named journey with a goal and ordered steps, and each step has a URL and an intent. Hobbes measures every step's URL each cycle. UX Swarm agents start at the first step and try to reach the goal. One definition keeps the scored pages and the tested flows from drifting apart.
 - **Every limit is enforced server-side**: free runs, the team cap, and balances (proposed). The reference free tier is enforced only in the browser (code).
 - **Columns are named for what they hold** (proposed). The reference `balance_cents` column holds tokens (code).
@@ -336,7 +353,7 @@ Research will recommend the new codebase's stack. The reference projects use:
 - **The review fires only for a merged PR on the default branch that carries the `published` label**, or on a manual dispatch with a PR number (code: `hobbes-review.yml`).
 - **The pass bar is the same for every client.** Lighthouse performance ≥ 90, accessibility 100, best practices ≥ 95, SEO ≥ 95; LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1; zero axe failures; zero site-wide SEO, a11y, and structure failures; all six security headers present (inferred: `BASELINE.md` prose; the code renders against these).
 - **UX Swarm balance can't go negative.** `CHECK (balance_cents >= 0)` plus the conditional deduction enforce it (code).
-- **A gate before code changes; a failing test before each bug fix; no weakened tests** (code: claude-setup `PROTOCOL.md`, `CLAUDE.md`).
+- **Checks before a PR opens; a failing test before each bug fix; no weakened tests** (code: claude-setup `PROTOCOL.md`, `CLAUDE.md`; automated checks replace its human gates (decided)).
 
 ## Algorithm (bonus)
 
@@ -353,9 +370,9 @@ Research will recommend the new codebase's stack. The reference projects use:
 
 ## Third-Party Integrations (bonus)
 
-These are the reference projects' integrations. Hobbes can't depend on third-party services long term, but the first iteration may, case by case (decided). Each row names a custom build or sturdier alternative for research to weigh. See Open Questions.
+These are the reference projects' integrations. Hobbes can't depend on third-party services long term, but the first iteration may, case by case (decided). Each row names a custom build or sturdier alternative. Every row, the current service included, stays open to research findings (decided). See Open Questions.
 
-| Service | Used for | When it's down | Alternative (proposed) |
+| Service | Used for | When it's down | Alternative (proposed; open to research) |
 | --- | --- | --- | --- |
 | Google PageSpeed Insights API | Lighthouse lab scores, axe a11y audits, and CrUX field data (code) | Calls retry up to 8 times and successes are cached. `--resume` picks up a stalled run (code: `fetch(tries=8)`; resume is inferred) | Self-hosted Lighthouse in headless Chrome; field data from `<Hobbes />` |
 | SiteOne Crawler (MIT, GitHub releases) | Site-wide SEO, a11y, best-practice, and security-header counts (code) | `--no-crawl` skips it. CI fails at install if the release asset can't be resolved (code) | A pinned fork, or a Hobbes-owned crawler |
@@ -367,17 +384,15 @@ These are the reference projects' integrations. Hobbes can't depend on third-par
 | Stripe | Token-pack checkout and webhook (code) | No top-ups. Existing balances still work (inferred) | Keep; a merchant of record if sales tax handling demands it |
 | Railway | Hosts the API and worker (code: `railway.json`) | No hosted runs. A worker outage refunds the user and returns `503` (code) | Cloudflare Workers and Containers |
 
-[NOTE: dont become too attatched to any third-party integrations, but i relaly liek the creativity, we are very much in the exploration stage and these can all be subject to change. you are correct where hobbes cant depend on third-party sevices forever, but maybe for the first iteration its acceptable on a case-by-case basis. explore custom builts or sturdy alternatives for everything. mark everythign is open to research findings]
-
 ## Open Questions (core)
 
 Each item gives my recommendation and what `/research-goal` must confirm with sources. Answering it updates this doc.
 
 **Measurement**
 - [ ] **Replace PSI and SiteOne.**
-  - *Proposed*, following your gut to fork or replicate: run open-source engines on Hobbes's own infrastructure. [NOTE: i always lean toward hobbes-owned tools]
+  - *Proposed*: Hobbes-owned tools first (decided). Run open-source engines on Hobbes's own infrastructure, and treat any fork or outside service as a step toward a Hobbes-owned tool.
     - Lighthouse in headless Chrome replaces the PSI API, with the same lab scores and axe audits, and no API key (decided). Hobbes pins the Lighthouse and Chrome versions in its own image, so an upstream release can't break a running site's scores until Hobbes upgrades on purpose. Because the source is open, a fork stays possible if the project is abandoned. PSI stays an optional fallback.
-    - A Hobbes-owned crawler, a pinned fork of SiteOne, or a reimplementation of it replaces the SiteOne download (decided: any of the three). SiteOne is MIT-licensed (code), and MIT permits copying, modifying, and selling the code as long as the copyright and license notice ship with it. The SiteOne name and logo aren't covered, so Hobbes can't use them.
+    - A Hobbes-owned crawler replaces the SiteOne download. A pinned fork of SiteOne can bridge the gap until it's ready (decided: any of these is acceptable; a Hobbes-owned crawler is preferred). SiteOne is MIT-licensed (code), and MIT permits copying, modifying, and selling the code as long as the copyright and license notice ship with it. The SiteOne name and logo aren't covered, so Hobbes can't use them.
     - Field data comes from the `<Hobbes />` script (below) instead of CrUX (decided).
   - *Research*:
     - The licenses of Lighthouse, axe-core, SiteOne, and every component SiteOne bundles, and what each requires of a closed-source hosted product.
@@ -405,9 +420,11 @@ Each item gives my recommendation and what `/research-goal` must confirm with so
     - Commerce policy pages: terms, refunds, shipping.
   - *Research*: which laws matter for target customers (ADA, the EU Accessibility Act, CCPA/CPRA, GDPR), which of their requirements a tool can check, and the liability of making compliance claims.
   - Blocks: the analysis scope, marketing copy.
-- [ ] **Dependency checks.**
-  - *Proposed*: checks specific to each platform (decided). For npm projects, read the lockfile and report known vulnerabilities (for example from the OSV database) and outdated, deprecated, or abandoned packages. For Shopify themes, which have no lockfile, run Shopify's theme checks and check vendored scripts and app embeds. Fixes are version bumps through the normal PR pipeline. I read your "no security measures" line as: Hobbes reports and fixes, but adds no security infrastructure such as a WAF, runtime agents, or monitoring. Please confirm. [NOTE: i think i mistyped or left a typo on the no security mesures line, we shoudl definitely be checkign our own and other sites security measures, thats one of the tenants of what hobbes can provide and/or recommend]
-  - *Research*: services to learn from and model Hobbes after, starting with [npmscan.com](https://npmscan.com/), then tools like Socket, Snyk, Dependabot, Renovate, `npm audit`, and OSV-Scanner: what each checks, its data source and license, and its price. Also which ecosystems each target platform uses.
+- [ ] **Dependency and security checks.**
+  - Security is a core part of what Hobbes checks, fixes, and recommends, on customer sites and on hobbes.com itself (decided).
+  - *Proposed*, dependencies: checks specific to each platform (decided). For npm projects, read the lockfile and report known vulnerabilities (for example from the OSV database) and outdated, deprecated, or abandoned packages. For Shopify themes, which have no lockfile, run Shopify's theme checks and check vendored scripts and app embeds. Fixes are version bumps through the normal PR pipeline.
+  - *Proposed*, security measures: deterministic checks beyond the six headers, such as TLS configuration, a Content Security Policy that works, cookie flags, mixed content, exposed files (`.env`, `.git/`, source maps), third-party scripts without integrity hashes, and secrets committed to the repo. Hobbes fixes what lives in the repo and recommends the rest (for example a WAF or host settings).
+  - *Research*: services to learn from and model Hobbes after, starting with [npmscan.com](https://npmscan.com/), then tools like Socket, Snyk, Dependabot, Renovate, `npm audit`, OSV-Scanner, and site security scanners: what each checks, its data source and license, and its price. Also which ecosystems each target platform uses, and which security checks are legal to run against a site Hobbes is authorized to scan.
   - Blocks: the analysis scope.
 - [ ] **Target platforms.**
   - *Proposed*: launch on what the pilot proves, Shopify themes kept in GitHub. Expand one framework family at a time, in the order research picks, toward the goal of everything that can be hosted on GitHub (decided goal). `/scope` places each expansion on the timeline.
@@ -425,13 +442,14 @@ Each item gives my recommendation and what `/research-goal` must confirm with so
 **Fixes and agents**
 - [ ] **Where the fix pipeline runs.**
   - *Proposed*: on Hobbes infrastructure, not in the customer's GitHub Actions.
-    - A sandboxed worker clones the repo with the GitHub App's installation token, runs the agent through the claude-setup stages in Agent Process, pushes a branch, and opens the PR. The commands and templates stay private (decided).
+    - A sandboxed worker clones the repo with the GitHub App's installation token, runs the agent through the claude-setup stages in Agent Process, pushes a branch, and opens the PR. The commands, templates, and stage docs stay private (decided).
     - This removes all setup from the customer's repo (no workflows, secrets, or labels) and lets Hobbes meter the cost.
     - A deploy signal (a deployment event or the dashboard deploy button) replaces the `published` label.
-  - *Research*: sandbox options, the GitHub App permissions needed, the cost per fix from the Hazel cycles, and whether the stage docs Hobbes writes for a site go in the customer's repo (like v1's cycle folders) or stay in the dashboard.
+  - *Research*: sandbox options, the GitHub App permissions needed, and the cost per fix from the Hazel cycles.
   - Blocks: the fix architecture, pricing.
 - [ ] **Agent provider, auth, and billing.**
-  - *Proposed*: run the agent on Hobbes's own Anthropic account (for example the Claude Agent SDK with an API key), not a personal subscription token, and recover the cost through pricing (decided). Claude is the baseline. Cheaper models get tested against it, and run on a stage only where safe baselines catch their mistakes (see the release ladder). [NOTE: explore cloudflare for the agent provider, cloudlfare is cheap and runs relaly well]
+  - *Proposed*: run the agent on Hobbes's own Anthropic account (for example the Claude Agent SDK with an API key), not a personal subscription token, and recover the cost through pricing (decided). Claude is the baseline. Cheaper models get tested against it, and run on a stage only where safe baselines catch their mistakes (see the release ladder).
+  - *Proposed*: Cloudflare is the first candidate to host and run the agents, because you've found it cheap and reliable: sandboxes or containers for the agent runs, an AI gateway in front of the model calls for caching, cost tracking, and failover, and Workers AI as one source of cheaper models. Claude stays the model baseline either way.
   - *Research*:
     - Whether a subscription token may legally power a service for other people.
     - The capabilities of current agent SDKs and harnesses.
@@ -454,7 +472,7 @@ Each item gives my recommendation and what `/research-goal` must confirm with so
   - Blocks: business rules, the Stripe design.
 - [ ] **Dashboard context fields.**
   - *Proposed*:
-    - **Mandatory**: the site URL, the repo, the platform (detected from the repo and confirmed by the user), and 2–4 golden-path pages (pre-filled from the sitemap and nav).
+    - **Mandatory**: the site URL, the repo, the platform (detected from the repo), and 2–4 golden-path pages (pre-filled from the sitemap and nav). The user only types the URL and picks the repo; the rest is detected and editable later.
     - **Optional, with defaults**: everything else.
       - Mission priorities default to accessibility, SEO, then performance, as on Hazel.
       - People and constraints come from `CONTEXT.md`.
@@ -467,5 +485,3 @@ Each item gives my recommendation and what `/research-goal` must confirm with so
   - *Proposed*: the owner adds a dedicated test account in the dashboard, stored encrypted. Agents log in once and reuse the saved browser session (Playwright storage state). Agents never use real customers' accounts, and checkout flows stop before payment or run in the platform's test mode.
   - *Research*: storage-state handling, how to cope with MFA and captchas, and how to store credentials safely.
   - Blocks: the golden-path beta.
-
-[NOTE: I want this to be as perfect as linear’s website or apple notes. Simple purpose, simple design, simple architecture, simple implementation.  Every decision should elevate the user experience (UX), the developer experience (DX), and agent experience (AX) at once, without breaking anything,]
