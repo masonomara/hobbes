@@ -13,7 +13,8 @@ export class AnalysisWorkflow extends AgentWorkflow<SiteAgent, { runId: string }
       });
       await step.do("finish", () => this.agent.markRun(runId, "complete"));
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      // The runtime prefixes step errors with their class name; the run's error is for people.
+      const message = (error instanceof Error ? error.message : String(error)).replace(/^\w+Error: /, "");
       await step.do("fail", () => this.agent.markRun(runId, "failed", message));
       throw error;
     }

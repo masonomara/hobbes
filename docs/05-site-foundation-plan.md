@@ -362,8 +362,8 @@ From Business Rules (`01-goal.md` line 348): **Every limit is enforced server-si
 - [x] Wire `routeAgentRequest` with `guardAgent`, and `POST /api/sites/:siteId/analyses`, until the agent tests pass
 
 ### Phase 4: Analysis workflow
-- [ ] Write `test/workflow.test.ts` (failing first)
-- [ ] Write `src/analysis-workflow.ts`; finish `markRun`'s D1 summary write, until the workflow tests pass
+- [x] Write `test/workflow.test.ts` (failing first)
+- [x] Write `src/analysis-workflow.ts`; finish `markRun`'s D1 summary write, until the workflow tests pass
 
 ### Phase 5: Check and hand off
 - [ ] `npm run typecheck` and `npm test` pass
