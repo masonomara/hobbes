@@ -353,8 +353,8 @@ Chrome for Testing ships only for linux x64, so the image is `linux/amd64`, whic
 - [x] Write `challenge.py`; make the `config.py`, `psi.py`, and `seo.py` edits until the tests pass *(as built: `capture()` runs a plain loop instead of a one-worker thread pool, because a pool would keep running queued jobs after a `Challenged`. `seo.fetch` also checks 4xx and 5xx bodies, since a blocked page arrives as an `HTTPError`. 14 tests pass.)*
 
 ### Phase 3: Job runner and server
-- [ ] Write `test_server.py` (failing first)
-- [ ] Write `job.py` and `server.py` until the tests pass
+- [x] Write `test_server.py` (failing first)
+- [x] Write `job.py` and `server.py` until the tests pass *(as built: the TOML builder also rejects DEL and writes non-ASCII as itself, since JSON's surrogate-pair escapes aren't valid TOML. 23 tests pass.)*
 
 ### Phase 4: Smoke test and parity
 - [ ] Write the fixtures and `measure/tests/smoke.sh`

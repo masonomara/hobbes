@@ -1,0 +1,139 @@
+import http.client
+import json
+import sys
+import tempfile
+import threading
+import time
+import tomllib
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import server
+
+LAB_BODY = {"device": "mobile", "pages": [{"url": "https://example.test/", "label": "Home"}]}
+
+# A stand-in for hobbes/tools/job.py: `fake_job.py <mode> <run_dir> [device]`.
+FAKE_JOB = """
+import json, sys, time
+from pathlib import Path
+mode, run = sys.argv[1], Path(sys.argv[2])
+raw = run / "raw"; raw.mkdir()
+behavior = (run / "hobbes.toml").read_text()
+if "slow" in behavior:
+    time.sleep(2)
+if "challenge" in behavior:
+    print(json.dumps({"error": "challenge", "message": "blocked"}), flush=True); sys.exit(3)
+(raw / "a.json").write_text('{"n": 1}')
+print(json.dumps({"file": "a.json"}), flush=True)
+(raw / "b.json").write_text('{"n": 2}')
+"""
+
+
+class Validation(unittest.TestCase):
+    def check_bad(self, path, body):
+        with self.assertRaises(ValueError):
+            server.validate(path, body)
+
+    def test_each_bad_body_is_rejected(self):
+        self.check_bad("/lab", [])
+        self.check_bad("/lab", {**LAB_BODY, "device": "tablet"})
+        self.check_bad("/lab", {"pages": LAB_BODY["pages"]})
+        self.check_bad("/lab", {**LAB_BODY, "pages": []})
+        self.check_bad("/lab", {**LAB_BODY, "pages": [{"url": "https://example.test/"}] * 11})
+        self.check_bad("/lab", {**LAB_BODY, "pages": ["https://example.test/"]})
+        self.check_bad("/lab", {**LAB_BODY, "pages": [{"url": "file:///etc/passwd"}]})
+        self.check_bad("/lab", {**LAB_BODY, "pages": [{"url": "https:///nohost"}]})
+        self.check_bad("/lab", {**LAB_BODY, "pages": [{"url": "https://example.test/", "label": "x" * 100}]})
+        self.check_bad("/site", {"pages": LAB_BODY["pages"], "sample_path": "products"})
+        self.check_bad("/lab", {**LAB_BODY, "pages": [{"url": "https://example.test/\x7f"}]})
+
+    def test_a_valid_body_becomes_toml_the_tools_can_read(self):
+        body = {"device": "desktop", "pages": [
+            {"url": "https://example.test/", "label": 'Ho"me\\'},
+            {"url": "https://example.test/collections/all"}]}
+        toml, args = server.validate("/lab", body)
+        parsed = tomllib.loads(toml)
+        self.assertEqual(args, ["desktop"])
+        self.assertEqual(parsed["golden_path"][0], {"url": "https://example.test/", "label": 'Ho"me\\'})
+        self.assertEqual(parsed["golden_path"][1], {"url": "https://example.test/collections/all"})
+        self.assertNotIn("cycle", parsed)
+
+    def test_non_ascii_and_control_characters_survive_the_toml(self):
+        label = "Café 😀\ttab\nline"
+        toml, _ = server.validate("/lab", {"device": "mobile", "pages": [{"url": "https://example.test/é", "label": label}]})
+        page = tomllib.loads(toml)["golden_path"][0]
+        self.assertEqual((page["url"], page["label"]), ("https://example.test/é", label))
+
+    def test_site_carries_sample_path(self):
+        toml, args = server.validate("/site", {"pages": LAB_BODY["pages"], "sample_path": "/products/"})
+        self.assertEqual(args, [])
+        self.assertEqual(tomllib.loads(toml)["cycle"]["sample_path"], "/products/")
+
+
+class Http(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        job = Path(self.tmp.name) / "fake_job.py"
+        job.write_text(FAKE_JOB)
+        versions = Path(self.tmp.name) / "versions.json"
+        versions.write_text('{"lighthouse": "13.7.0"}')
+        self.patches = [(server, "JOB", job), (server, "VERSIONS_FILE", versions)]
+        self.saved = [(o, n, getattr(o, n)) for o, n, _ in self.patches]
+        for o, n, v in self.patches:
+            setattr(o, n, v)
+        self.addCleanup(lambda: [setattr(o, n, v) for o, n, v in self.saved])
+        self.httpd = server.make_server(0)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+
+    def post(self, path, body, raw=False):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("POST", path, body if raw else json.dumps(body), {"Content-Type": "application/json"})
+        r = c.getresponse()
+        return r.status, r.read().decode()
+
+    def test_health(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("GET", "/health")
+        self.assertEqual(c.getresponse().status, 200)
+
+    def test_bad_requests_get_400_and_unknown_paths_404(self):
+        self.assertEqual(self.post("/lab", "not json", raw=True)[0], 400)
+        self.assertEqual(self.post("/lab", {**LAB_BODY, "device": "tablet"})[0], 400)
+        self.assertEqual(self.post("/elsewhere", LAB_BODY)[0], 404)
+
+    def test_a_job_streams_sent_files_then_the_rest_then_done(self):
+        status, text = self.post("/lab", LAB_BODY)
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in text.splitlines()]
+        self.assertEqual(events[0], {"file": "a.json", "text": '{"n": 1}'})
+        self.assertEqual(events[1], {"file": "b.json", "text": '{"n": 2}'})
+        self.assertEqual(events[2], {"done": {"versions": {"lighthouse": "13.7.0"}}})
+        self.assertEqual(len(events), 3)
+
+    def test_a_failed_job_ends_with_its_error_and_no_done(self):
+        body = {**LAB_BODY, "pages": [{"url": "https://example.test/", "label": "challenge"}]}
+        status, text = self.post("/lab", body)
+        events = [json.loads(line) for line in text.splitlines()]
+        self.assertEqual(events, [{"error": "challenge", "message": "blocked"}])
+
+    def test_a_second_job_while_one_runs_gets_409(self):
+        slow = {**LAB_BODY, "pages": [{"url": "https://example.test/", "label": "slow"}]}
+        first = threading.Thread(target=self.post, args=("/lab", slow))
+        first.start()
+        for _ in range(100):
+            if server.busy.locked():
+                break
+            time.sleep(0.05)
+        self.assertEqual(self.post("/lab", LAB_BODY)[0], 409)
+        first.join()
+        self.assertEqual(self.post("/lab", LAB_BODY)[0], 200)
+
+
+if __name__ == "__main__":
+    unittest.main()
