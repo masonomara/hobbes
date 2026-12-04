@@ -63,11 +63,12 @@ No high-severity issues. The membership check is on every route, and no secrets 
     - Check: new test: success, `401`, `404` and `403` responses all carry `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` (fails first)
     - Result: routing moved into `route()`, and `fetch` adds both headers to every response except an accepted WebSocket upgrade. That response can't be rebuilt, and it carries no cacheable data.
 
-8. [ ] **Low: `.DS_Store` is tracked in git.** Repo root, committed in `3054eae` (first commit, on `main`).
+8. [x] **Low: `.DS_Store` is tracked in git.** Repo root, committed in `3054eae` (first commit, on `main`).
     - What: it lists the file and folder names of the directory it came from, which may include names that were never committed. `.gitignore:4` now ignores it, but the tracked copy stays.
     - Fix: `git rm --cached .DS_Store` and commit.
     - Files: `.DS_Store`
     - Check: `git ls-files .DS_Store` prints nothing
+    - Result: untracked with `git rm --cached`. The file stays on disk and `.gitignore` covers it. Earlier commits still hold it, and only a history rewrite would remove it from them. Not worth it unless a folder name in it is sensitive.
 
 9. [ ] **Low: no automated dependency checks.** `package.json`, `package-lock.json`.
     - What: `npm audit` is clean today, and versions are pinned exactly with a committed lockfile, which is good. But exact pins never pick up a patch release on their own, and `agents` is 0.x and moves fast. Nothing tells you when a pinned version gets an advisory.
