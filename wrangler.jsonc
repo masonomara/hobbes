@@ -1,12 +1,48 @@
 {
-  "name": "hobbes",
-  "main": "src/index.ts",
-  "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["nodejs_compat"],
-  "vars": { "APP_ORIGIN": "http://localhost:8787" },
-  "d1_databases": [{ "binding": "DB", "database_name": "hobbes", "database_id": "local", "migrations_dir": "migrations" }],
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "hobbes-files" }],
-  "durable_objects": { "bindings": [{ "name": "SITE_AGENT", "class_name": "SiteAgent" }] },
-  "workflows": [{ "name": "analysis", "binding": "ANALYSIS_WORKFLOW", "class_name": "AnalysisWorkflow" }],
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteAgent"] }]
+	"name": "hobbes",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"vars": {
+		"APP_ORIGIN": "http://localhost:8787"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "hobbes",
+			"database_id": "6ea31b59-4bc0-4837-8904-2c890af97b59",
+			"migrations_dir": "migrations"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "FILES",
+			"bucket_name": "hobbes-files"
+		}
+	],
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "SITE_AGENT",
+				"class_name": "SiteAgent"
+			}
+		]
+	},
+	"workflows": [
+		{
+			"name": "analysis",
+			"binding": "ANALYSIS_WORKFLOW",
+			"class_name": "AnalysisWorkflow"
+		}
+	],
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": [
+				"SiteAgent"
+			]
+		}
+	]
 }
