@@ -5,7 +5,7 @@ Written 2026-12-04 from `01-goal.md` and `03-research.md` (decisions D1–D6). T
 ## Phase 1: Scan a URL
 Delivers: anyone signs up, enters a URL, watches the scan run live, and gets a scorecard with findings grouped by system. No repo needed.
 
-- [ ] **Site foundation**: the Workers API, D1 for users, sites, and memberships, one Durable Object per site for its data, schedule, and live progress, R2 for raw captures and docs, and Workflows for jobs. Every request checks membership.
+- [x] **Site foundation**: the Workers API, D1 for users, sites, and memberships, one Durable Object per site for its data, schedule, and live progress, R2 for raw captures and docs, and Workflows for jobs. Every request checks membership.
   - Depends on: none
   - Size: M
   - First release: yes
