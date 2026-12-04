@@ -65,9 +65,10 @@ At review time, `npm run typecheck` passes and `npm test` passes (3 files, 18 te
     - Files: `.claude/hooks/stop-checks.sh`
     - Check: no check; a decision for you
 
-12. [ ] **`tsconfig.json` has settings the plan didn't list.** `tsconfig.json:11` sets `experimentalDecorators: true`, but `src/` has no decorators, and the plan says no method is `@callable` (`05` line 43). `tsconfig.json:13` adds `vitest.config.ts` to `include`, beyond the plan's list (`05` line 81).
+12. [x] **`tsconfig.json` has settings the plan didn't list.** `tsconfig.json:11` sets `experimentalDecorators: true`, but `src/` has no decorators, and the plan says no method is `@callable` (`05` line 43). `tsconfig.json:13` adds `vitest.config.ts` to `include`, beyond the plan's list (`05` line 81).
     - Files: `tsconfig.json`
     - Check: `npm run typecheck` and `npm test` pass without `experimentalDecorators`
+    - Result: removed `experimentalDecorators`; typecheck and tests pass. Kept `vitest.config.ts` in `include` so the config is type-checked, and recorded it in the plan (item 13).
 
 13. [ ] **Code that departs from the plan's snippets, with the plan doc not updated.** Each looks right, but the plan doc no longer matches the code:
     - `src/index.ts:21-29` calls `routeAgentRequest` only for `/agents/site-agent/:siteId` and reads `siteId` once, outside the hooks. The plan called it for every request (`05` lines 192-195).
