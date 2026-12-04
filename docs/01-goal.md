@@ -340,6 +340,10 @@ The bar is Linear's website and Apple Notes: a simple purpose, simple design, si
 - **Hobbes-owned tools first.** Hobbes builds or forks its own tools wherever it can. Third-party services are interim (decided).
 - **Every deployed change can be reverted in one click** (decided).
 - **Hobbes never waits on a human before opening a PR.** Notes and answers are optional; the PR is the only required review (decided).
+- **Hobbes never claims compliance** (decided; `02-competitors-research.md`). The FTC fined accessiBe $1M in 2025 for claiming automation makes a site WCAG-compliant, and only 35 of 55 WCAG A/AA criteria can be checked automatically.
+  - Never use: "compliant", "compliance" as a status, "ADA-proof", "WCAG-certified", "lawsuit protection", "guaranteed", "legally safe".
+  - Use instead: "N automated checks passed", "M criteria need manual review", "risk signal", "no automated failures found".
+  - Applies to the dashboard, PR titles and bodies, reports, emails, marketing, and every agent output. A deterministic check scans PR bodies, reports, and emails for the banned words before they go out.
 - **A golden path is one entity, shared by measurement and UX Swarm** (proposed). It's a named journey with a goal and ordered steps, and each step has a URL and an intent. Hobbes measures every step's URL each cycle. UX Swarm agents start at the first step and try to reach the goal. One definition keeps the scored pages and the tested flows from drifting apart.
 - **Every limit is enforced server-side**: free runs, the team cap, and balances (proposed). The reference free tier is enforced only in the browser (code).
 - **Columns are named for what they hold** (proposed). The reference `balance_cents` column holds tokens (code).
