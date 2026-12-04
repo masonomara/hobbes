@@ -60,3 +60,19 @@ describe("membership check", () => {
     expect(count).toBe(0);
   });
 });
+
+describe("per-IP rate limit", () => {
+  it("returns 429 once one IP goes over 300 requests a minute", async () => {
+    const siteId = await seedSite();
+    const send = () =>
+      exports.default.fetch(
+        new Request(`http://example.com/api/sites/${siteId}`, {
+          headers: { Cookie: `__Host-session=${crypto.randomUUID()}`, "CF-Connecting-IP": "203.0.113.7" },
+        }),
+      );
+    const statuses: number[] = [];
+    for (let i = 0; i < 301; i++) statuses.push((await send()).status);
+    expect(statuses.slice(0, 300).every((s) => s === 401)).toBe(true);
+    expect(statuses[300]).toBe(429);
+  });
+});

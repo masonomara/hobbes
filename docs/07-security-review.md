@@ -21,11 +21,12 @@ No high-severity issues. The membership check is on every route, and no secrets 
     - Result: `startAnalysis` enforces a rolling cap of 20 runs per site per 24 hours, in the agent next to the active-run check, and the route returns `429` with `Retry-After` in seconds. I left out the minimum gap between runs: one active run at a time already spaces runs out, and a gap would block retrying straight after a failed run, which `05` requires.
     - Question: `01-goal.md` sets no number. Is 20 per site per day right, and should it vary by plan once billing exists?
 
-2. [ ] **Medium: unauthenticated requests cost a D1 query each, with no rate limit.** `src/auth.ts:21-30`, `src/index.ts:25,35,47`.
+2. [x] **Medium: unauthenticated requests cost a D1 query each, with no rate limit.** `src/auth.ts:21-30`, `src/index.ts:25,35,47`.
     - What: any request with a `__Host-session` cookie, valid or not, runs a D1 query. An attacker can send unlimited requests with random tokens and drive D1 reads and Worker CPU, which is billed per request.
     - Fix: add a Workers Rate Limiting binding, keyed on `CF-Connecting-IP`, in front of `requireMember`. Return `429` before the D1 query. As a cheap first filter, reject tokens that aren't the expected format, such as the wrong length or characters, before hashing.
     - Files: `wrangler.jsonc`, `worker-configuration.d.ts`, `src/index.ts`, `test/auth.test.ts`
     - Check: new test: one IP over the limit gets `429` on a request that would otherwise reach `requireMember` (fails first)
+    - Result: a `RATE_LIMITER` binding (`wrangler.jsonc`, 300 requests per 60 seconds, `namespace_id` `1001`) is checked first in `fetch`, keyed on `CF-Connecting-IP`, and returns `429` with `Retry-After: 60`. I left out the token-format filter: there's no token format until *Sign up and add a site* creates sessions, so that feature should add it.
 
 3. [ ] **Low: an open WebSocket keeps receiving live state after its access ends.** `src/index.ts:12-17,25`, `src/site-agent.ts:50-52`.
     - What: membership and session expiry are checked once, when the socket connects. If the session then expires, or the user signs out or is removed from the site, the socket keeps receiving every `setState` broadcast until it disconnects. Today the state is only run status, and nothing can sign a user out or remove a member yet, hence low. It becomes medium when those features land.

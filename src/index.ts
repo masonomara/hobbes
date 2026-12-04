@@ -18,6 +18,10 @@ async function guardAgent(request: Request, env: Env, siteId: string): Promise<R
 
 export default {
   async fetch(request, env) {
+    // Each request with a cookie costs a D1 read, so every client IP gets a budget before any lookup.
+    const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") ?? "unknown" });
+    if (!success) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
+
     const agentRoute = agentPattern.exec(request.url);
     if (agentRoute) {
       const siteId = agentRoute.pathname.groups.siteId!;
