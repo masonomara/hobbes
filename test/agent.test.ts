@@ -276,7 +276,7 @@ describe("expired sessions", () => {
     await using _introspector = await mockMeasure();
     const siteId = await seedSite();
     const watcher = await seedUser(`watcher-${siteId}@example.com`, {
-      expiresAt: new Date(Date.now() + 1_500).toISOString(),
+      expiresAt: Date.now() + 1_500,
     });
     await addMember(siteId, watcher.userId, "member");
     const owner = await seedUser(`${siteId}@example.com`);

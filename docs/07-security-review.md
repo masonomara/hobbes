@@ -49,11 +49,12 @@ No high-severity issues. The membership check is on every route, and no secrets 
     - Check: new test: `Upgrade: WebSocket` with a wrong Origin gets `403` (fails first)
     - Result: `checkOrigin` now lowercases the header before comparing. The new test passed even before the fix, so it couldn't fail first. The workerd runtime lowercases the `Upgrade` value before the Worker sees it: a request sent as `WebSocket` reached the old check as `websocket` and got `403`. So the old code wasn't exploitable here, and the fix is defense in depth that doesn't depend on that runtime detail. The test stays as a regression guard.
 
-6. [ ] **Low: session expiry relies on string comparison of an unconstrained text column.** `src/auth.ts:27`, `migrations/0001_init.sql:12`.
+6. [x] **Low: session expiry relies on string comparison of an unconstrained text column.** `src/auth.ts:27`, `migrations/0001_init.sql:12`.
     - What: `s.expires_at > ?3` compares ISO strings. That is correct only if every writer stores the exact `toISOString()` format (UTC, milliseconds, `Z`). The column is `TEXT` with no check. If *Sign up and add a site* writes a different format, such as SQLite's `datetime('now', '+30 days')`, which has no `T` or `Z`, the comparison goes wrong. A space sorts before `T`, so those sessions would always look expired. Other formats could make sessions never expire.
     - Fix: store `expires_at` as an `INTEGER` of epoch milliseconds and compare against `Date.now()`, or add a `CHECK` that the text matches the ISO format. Do it before the sign-in feature writes the first real session.
     - Files: `migrations/0002_session_expiry_ms.sql`, `src/auth.ts`, `test/seed.ts`, `test/auth.test.ts`
     - Check: new test: D1 refuses a session whose expiry isn't epoch milliseconds (fails first); existing expiry tests still pass
+    - Result: `migrations/0002_session_expiry_ms.sql` recreates `sessions` with `expires_at INTEGER` and `CHECK (typeof(expires_at) = 'integer')`, and `requireMember` compares it against `Date.now()`. It applied cleanly to the local dev database. Note for deploy: `wrangler d1 migrations apply hobbes --remote` drops and recreates `sessions`, deleting any session rows there. None can exist before sign-in ships, unless one was seeded by hand. The local smoke-test session was dropped too, so reseed it with an integer `expires_at` before the next smoke test.
 
 7. [ ] **Low: authenticated JSON responses have no cache or sniffing headers.** `src/index.ts:41,51`.
     - What: the site and run data in `GET /api/sites/:id` can be stored by shared caches or the browser's disk cache. There's no `X-Content-Type-Options` header either.

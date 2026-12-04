@@ -3,7 +3,7 @@ import { hashToken, type Role } from "../src/auth";
 
 const now = () => new Date().toISOString();
 
-export async function seedUser(email: string, opts: { expiresAt?: string } = {}) {
+export async function seedUser(email: string, opts: { expiresAt?: number } = {}) {
   const userId = crypto.randomUUID();
   const token = crypto.randomUUID();
   await env.DB.batch([
@@ -11,7 +11,7 @@ export async function seedUser(email: string, opts: { expiresAt?: string } = {})
     env.DB.prepare("INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)").bind(
       await hashToken(token),
       userId,
-      opts.expiresAt ?? new Date(Date.now() + 3_600_000).toISOString(),
+      opts.expiresAt ?? Date.now() + 3_600_000,
       now(),
     ),
   ]);

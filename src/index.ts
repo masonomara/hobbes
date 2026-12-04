@@ -17,7 +17,7 @@ async function guardAgent(request: Request, env: Env, siteId: string): Promise<R
   if (member instanceof Response) return member;
   // Overwritten on every request, so a client can't choose its own expiry.
   const forwarded = new Request(request);
-  forwarded.headers.set(SESSION_EXPIRES_HEADER, String(Date.parse(member.expiresAt)));
+  forwarded.headers.set(SESSION_EXPIRES_HEADER, String(member.expiresAt));
   return forwarded;
 }
 

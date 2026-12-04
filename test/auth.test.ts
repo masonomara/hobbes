@@ -20,7 +20,7 @@ describe("membership check", () => {
 
   it("returns 401 for an expired session", async () => {
     const siteId = await seedSite();
-    const user = await seedUser("expired@example.com", { expiresAt: new Date(Date.now() - 1000).toISOString() });
+    const user = await seedUser("expired@example.com", { expiresAt: Date.now() - 1000 });
     await addMember(siteId, user.userId, "owner");
     expect((await get(`/api/sites/${siteId}`, user.cookie)).status).toBe(401);
   });
@@ -74,5 +74,18 @@ describe("per-IP rate limit", () => {
     for (let i = 0; i < 301; i++) statuses.push((await send()).status);
     expect(statuses.slice(0, 300).every((s) => s === 401)).toBe(true);
     expect(statuses[300]).toBe(429);
+  });
+});
+
+describe("session expiry storage", () => {
+  it("refuses an expiry that isn't an integer of epoch milliseconds", async () => {
+    const userId = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)")
+      .bind(userId, `${userId}@example.com`, new Date().toISOString())
+      .run();
+    const insert = env.DB.prepare(
+      "INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, datetime('now', '+1 hour'), ?)",
+    ).bind(crypto.randomUUID(), userId, new Date().toISOString());
+    await expect(insert.run()).rejects.toThrow(/CHECK constraint failed/);
   });
 });

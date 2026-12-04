@@ -1,5 +1,5 @@
 export type Role = "owner" | "member" | "operator";
-export type Member = { userId: string; role: Role; expiresAt: string };
+export type Member = { userId: string; role: Role; expiresAt: number };
 
 const COOKIE = "__Host-session";
 
@@ -26,8 +26,8 @@ export async function requireMember(request: Request, env: Env, siteId: string):
        LEFT JOIN memberships m ON m.user_id = s.user_id AND m.site_id = ?2
       WHERE s.id = ?1 AND s.expires_at > ?3`,
   )
-    .bind(await hashToken(token), siteId, new Date().toISOString())
-    .first<{ userId: string; role: Role | null; expiresAt: string }>();
+    .bind(await hashToken(token), siteId, Date.now())
+    .first<{ userId: string; role: Role | null; expiresAt: number }>();
   if (!row) return new Response("Unauthorized", { status: 401 });
   if (!row.role) return new Response("Not found", { status: 404 });
   return { userId: row.userId, role: row.role, expiresAt: row.expiresAt };
