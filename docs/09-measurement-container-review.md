@@ -76,6 +76,6 @@ The `lab.mjs` emulation check is also missed; see item 1. The unticked Success S
 
 14. **Eight `.pyc` files are committed.** They're under `measure/__pycache__/`, `measure/hobbes/tools/__pycache__/`, and `measure/tests/__pycache__/` (commits `1a70fdf`, `a1c248e`). `.gitignore` has no `__pycache__` entry, and `measure/.dockerignore` doesn't exclude them, so `COPY hobbes/tools` puts local bytecode in the image.
 
-    - [ ] Files: `.gitignore`, `measure/.dockerignore`, the eight `.pyc` files. Check: `git ls-files` lists no `.pyc`, and the built image has none.
+    - [x] Files: `.gitignore`, `measure/.dockerignore`, the eight `.pyc` files. Check: `git ls-files` lists no `.pyc`, and the built image has none.
 
 ## My review
