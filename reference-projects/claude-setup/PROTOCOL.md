@@ -1,32 +1,47 @@
 # How to Run the Claude Code Build Process
 
-Nov 29, 2026 · @Mason O'Mara
+Dec 8, 2026 · @Mason O'Mara
 
-Do the setup once per project, then run the eight stages in order. Every file you need is at the end of this doc.
+Set up each Mac once and each project once, then run the eight stages in order. The files in this repo are the source of truth: copy them, don't retype them.
 
 ## Quick reference
 
-| Stage | Command | You end with | Model · effort | Gate |
+| Stage | Run | Model · effort | You end with | Gate |
 | --- | --- | --- | --- | --- |
-| 1. Frame | `/frame-code` or `/frame-audit` | 01-goal.md | Opus · medium | Every open question answered |
-| 2. Research | `/research-goal`, `-code`, `-market`, `-system`, `-bug`; `/research-merge` to combine | NN-topic-research.md | Opus · high (bugs: xhigh) | Your notes resolved |
-| 3. Scope | `/scope` | NN-scope.md | Opus · medium | Phases ticked, release line agreed |
-| 4. Plan | `/plan`, then `/notes` until clean | NN-feature-plan.md | Opus · high | No NOTE: left |
-| 5. Build | `/build`, then `/diff-review` | code, ticked plan, NN-feature-review.md | Opus · medium (small phases: Sonnet) | Boxes ticked, checks pass |
-| 6. Refine | `/refine` | a diff with no behavior change | Opus · medium | Tests pass |
-| 7. Review | `/fix` | ticked review file | Sonnet or Opus · medium | Every fix ticked |
-| 8. Launch | `/security`, `/fix`, `/launch` | NN-launch-X-Y-Z.md | Opus · high for `/security`, medium after | Your items confirmed |
+| 1. Frame | `/frame-code` or `/frame-audit` | Opus · medium | `01-goal.md` | Every open question answered |
+| 2. Research | `/research-goal`, `-code`, `-market`, `-system`, `-bug`; then `/research-merge` if there are several | Opus · high (`/research-bug`: xhigh) | `NN-research.md` | Your notes resolved |
+| 3. Scope | `/scope` | Opus · medium | `NN-scope.md` | Features ticked, release line agreed |
+| 4. Plan | `/plan`, then `/notes` until clean | Opus · high | `NN-<feature>-plan.md` | No `NOTE:` left |
+| 5. Build | `/build` (or `/delegate` per task card), then `/diff-review` | Opus · medium | code, ticked plan, `NN-<feature>-review.md` | Boxes ticked, checks pass |
+| 6. Refine | `/refine` | Opus · medium | a diff with no behavior change | Tests pass |
+| 7. Review | `/fix` (or `/delegate` per item) | Opus · medium | ticked review file | Every item ticked |
+| 8. Launch | `/security`, then `/fix`, then `/launch` | Opus · high for `/security`; medium after | `NN-launch-X-Y-Z.md` | Your items confirmed |
 
-At every stage: start a fresh session, end with a commit, and leave no question open.
+Stages 4–7 repeat for each feature above the release line.
+
+## Models, effort, and sessions
+
+**Models.** Opus runs every stage by default. Switch to Sonnet (`/model`) only for mechanical work where the plan already makes every decision: a build phase sized S, or a short `/fix` list of small, local items. The local model never runs a stage. It only carries out a single task card that Claude hands it with `/delegate`, on the personal Mac. The Claude session that runs `/delegate` uses that stage's model.
+
+**Effort.** Use the level in the table (`/effort`). If a stage is slow or expensive, lower it one level before you change the prompt. If answers miss detail on a hard problem, raise it one level, or switch from Sonnet to Opus.
+
+**Sessions.** Start a new session before every command that writes a new doc or changes code from one. That is every command except `/notes` and `/concise`. `/clear` and a new terminal window both work. After `/clear`, check `/model` and `/effort`.
+
+Stay in the same session only to follow up on what that session just made: `/notes` and `/concise` on its doc, or a nudge to keep going. Commands read what they need from `docs/`, so old chat adds cost and noise. A review also needs a session that didn't write the code.
+
+A new session for each of these:
+- each research command, and then `/research-merge`
+- each `/plan`, and each `/build` run (one phase per session when a plan has more than two phases)
+- `/diff-review`, `/refine` (one folder per run), each `/fix` run, `/security`, and `/launch`
+
+**Commits.** Claude commits code once its checks pass. You commit docs: `git add docs && git commit -m "<file name>"`.
 
 ## File naming
 
-Name every doc `NN-<topic>-<type>.md`, where NN is the next unused two-digit number in `docs/`. Types are goal, research, scope, plan, and review; launch docs are `NN-launch-<version>.md`, dashes for dots. Numbers only go up, so the folder reads as the project's history.
+Every doc is `NN-<topic>-<type>.md`, where NN is the next unused two-digit number in `docs/`. The full rules are in `docs/README.md`, and Claude follows them through CLAUDE.md. For a doc you make by hand, run `ls docs` and take the next number.
 
 ```text
 docs/
-  README.md
-  templates/goal-template.md
   01-goal.md
   02-codebase-research.md
   03-competitors-research.md
@@ -34,111 +49,107 @@ docs/
   05-scope.md
   06-notifications-plan.md
   07-notifications-review.md
-  08-auth-plan.md
-  09-auth-review.md
-  10-security-review.md
-  11-launch-0-1-0.md
-  12-ui-plan.md
-  13-ui-review.md
-  14-launch-1-0-0.md
+  08-security-review.md
+  09-launch-0-1-0.md
 ```
 
-Commands pick the number. For a file you make by hand, run `ls docs` and take the next one. Never renumber or delete a doc; when two of the same type disagree, the higher number wins.
+## Machine setup (once per Mac)
 
-## One-time setup
+You need this only for `/delegate`. Personal Mac only: the work Mac waits on the Gemini decision.
 
-About 15 minutes, all copy and paste.
+- [ ] **oMLX** with only the 35B loaded, at a 131k context window.
+- [ ] **OpenCode 2.4.4**, from the v2 install script: `curl -fsSL https://opencode.ai/v2/install | bash -s -- --version 2.4.4`. Don't use Homebrew; it installs 1.x, which has a different config format.
+- [ ] **The task card rules:** `mkdir -p ~/.config/opencode && cp opencode/AGENTS.md ~/.config/opencode/AGENTS.md` from this repo. OpenCode loads it on every run.
+- [ ] **Card and log folders:** `mkdir -p ~/do-cards ~/do-logs`
+- [ ] **GPU memory:** `sudo sysctl iogpu.wired_limit_mb=28672`. On a 32 GB Mac this gives the GPU 28 GB and leaves macOS about 4 GB. It resets on reboot, so rerun it after each one.
 
-- [ ] **Create the folders.** In the repo root: `mkdir -p docs/templates docs/screenshots .claude/commands`
-- [ ] **Add CLAUDE.md.** Paste the CLAUDE.md block below into `CLAUDE.md` at the repo root. Claude reads it every session.
-- [ ] **Add the docs README.** Paste its block into `docs/README.md`.
-- [ ] **Add the goal template.** Paste its block into `docs/templates/goal-template.md`.
-- [ ] **Add the commands.** Paste each command block into the file its heading names, inside `.claude/commands/`. Or paste the whole section into Claude Code with `Create each file below exactly as written, at the path in its heading.`
-- [ ] **Add a check hook.** Paste into Claude Code: `Add a Stop hook to .claude/settings.json that runs this project's typecheck and lint once each time you finish responding. If either fails, block the stop and send the errors back to you so you fix them before handing back to me. Use stop_hook_active so it can't loop forever.` To confirm it fires, ask Claude to introduce one type error and then stop. The check runs once per response, so a 30-file change pays for one check, not 30.
-- [ ] **Confirm the commands load.** In a new session, type `/`. All 18 commands should appear.
+## Project setup (once per project)
+
+About 10 minutes.
+
+- [ ] **Copy the files.** From the project root:
+  ```sh
+  git clone --depth 1 https://github.com/masonomara/claude-setup /tmp/claude-setup
+  cp -Rn /tmp/claude-setup/{.claude,docs,scripts,CLAUDE.md,AGENTS.md} .
+  mkdir -p docs/screenshots
+  ```
+  `-n` keeps any file the project already has. Merge those by hand.
+- [ ] **Fill in AGENTS.md.** Replace each `<...>` with this project's stack, commands, and layout. The local model reads it on every `/delegate`. As long as the file exists, OpenCode also skips CLAUDE.md, whose rules are written for Claude.
+- [ ] **Add the check hook.** Paste into Claude Code: `Add a Stop hook to .claude/settings.json that runs whichever of this project's typecheck, lint and test scripts exist once each time you finish responding. If any fails, block the stop and send the errors back to you so you fix them before handing back to me. Use stop_hook_active so it can't loop forever.` To test it, ask Claude to introduce one type error and then stop.
+- [ ] **Install the pre-commit gate.** `ln -sf ../../scripts/pre-commit.sh .git/hooks/pre-commit`, then edit the `EDIT PER PROJECT` lines in `scripts/pre-commit.sh` to this project's checks. It checks exactly what is staged and refuses the commit if any check fails.
+- [ ] **Confirm the commands load.** In a new session, type `/`. All 19 commands should appear.
 - [ ] **Commit.** `git add -A && git commit -m "Set up Claude workflow"`
 
-If a command or hook misbehaves, ask Claude Code how your version does it; these features change between releases.
+If a command or hook misbehaves, ask Claude Code how your version handles it. These features change between releases.
 
-## Every project, stage by stage
-
-Start each stage in a fresh session with the model and effort from the quick reference. Claude commits code once its checks pass; you commit docs with `git add docs && git commit -m "<file name>"`.
+## The stages
 
 ### Stage 1: Frame
 
 1. Pick your starting point:
    - **Existing code:** run `/frame-code`. Claude writes `docs/01-goal.md` and marks each claim (code) or (inferred).
    - **New project:** copy `docs/templates/goal-template.md` to `docs/01-goal.md`, fill it in, then run `/frame-audit`. Claude flags gaps and marks its additions (added).
-2. Confirm or delete every (inferred) and (added) item.
-3. Answer each Open Question in the file.
-4. Add `NOTE:` lines where something is wrong, then run `/notes docs/01-goal.md`. Repeat until no notes remain.
-5. Check that Success State holds 3–5 checks you could run yourself.
-6. Commit `01-goal`.
+2. Confirm or delete every (inferred) and (added) item, and answer each Open Question.
+3. Add `NOTE:` lines where something is wrong, then run `/notes docs/01-goal.md` until no notes remain.
+4. Check that Success State holds 3–5 checks you could run yourself.
+5. Commit `01-goal`.
 
 ### Stage 2: Research
 
-1. Run the research you need; each command writes its own file:
+1. Run the research you need. Each command writes its own file:
    - `/research-goal`: what it takes to build the goal (approaches, architecture, libraries, risks)
    - `/research-code <repo URL and branches>`: a prior codebase
    - `/research-market`: competitors and alternatives, with web sources
    - `/research-system <subsystem>`: one part of the existing code
-   - `/research-bug <symptom>`: a bug hunt, at effort xhigh
-2. **Several research files:** run each in its own session, then run `/research-merge` in a new one. It writes one `NN-research.md` with a recommendation, agreements, conflicts and which side it picks, every source, and the decisions it needs from you. The inputs stay as the record; later stages read the merged file.
-3. In the merged file, or your only file, write a `NOTE:` by each recommendation: keep, change, or reject, and why.
-4. Run `/notes docs/NN-research.md` until clean.
-5. If it reads long, run `/concise docs/NN-research.md`.
-6. Commit `NN-research`.
+   - `/research-bug <symptom>`: a bug hunt
+2. **If you have several research files,** run `/research-merge`. It writes one `NN-research.md` with a recommendation, the conflicts and which side it picks, every source, and the decisions it needs from you. Later stages read only the merged file.
+3. Next to each recommendation, write a `NOTE:` saying keep, change, or reject, and why. Then run `/notes docs/NN-research.md` until clean. If the file reads long, run `/concise` on it.
+4. Commit `NN-research`.
 
 ### Stage 3: Scope
 
 1. Run `/scope`. Claude writes `NN-scope.md`: phases in build order, features under each, and a release line.
-2. Tick each feature you approve; delete the rest.
-3. Check the release line: everything above it ships, everything below waits.
-4. Add notes and run `/notes docs/NN-scope.md` until clean.
-5. Commit `NN-scope`.
+2. Tick each feature you approve and delete the rest. Everything above the release line ships; everything below waits.
+3. Add notes and run `/notes docs/NN-scope.md` until clean.
+4. Commit `NN-scope`.
 
 ### Stage 4: Plan
 
-Once per feature in the scope file, in build order.
+Do this once per feature, in build order.
 
 1. Create a branch: `git checkout -b <feature>`
 2. Run `/plan <feature>`. For UI work, name the patterns to avoid: `no cream backgrounds, no pill buttons, no numbered section labels`.
-3. In `NN-<feature>-plan.md`, add `NOTE:` lines that correct assumptions, reject approaches, add constraints, or supply domain knowledge.
-4. Run `/notes docs/NN-<feature>-plan.md`. Decide on any note Claude disagreed with.
-5. Repeat 3–4 until you have nothing left to say.
-6. Check that the plan ends with a checklist and a verification section copied from Success State.
-7. Commit `NN-<feature>-plan`.
+3. Add `NOTE:` lines that correct assumptions, reject approaches, add constraints, or supply domain knowledge. Run `/notes docs/NN-<feature>-plan.md`, and decide on any note Claude disagreed with. Repeat until you have nothing left to say.
+4. Check that the plan ends with a checklist of task cards and a verification section copied from Success State.
+5. Commit `NN-<feature>-plan`.
 
 ### Stage 5: Build
 
-1. Run `/build docs/NN-<feature>-plan.md`, adding `phase 2` to build one phase at a time.
-2. When Claude finishes a response, the hook runs typecheck and lint and sends any errors back for Claude to fix. Claude ticks tasks as they pass and commits after each phase.
-3. If it stops with a summary while tasks remain, paste: `Continue with the open items in the plan. If one is blocked, say what blocks it.` After two nudges on one task, find the blocker yourself.
-4. Approve any CLAUDE.md line Claude proposes after a repeated mistake, if it's right.
-5. With every box ticked, run `/diff-review <feature>` in a fresh session. Claude writes its findings to a new `NN-<feature>-review.md` and fixes nothing.
+1. Pick who builds each task:
+   - **Claude:** `/build docs/NN-<feature>-plan.md`, or add `phase 2` to build one phase.
+   - **Local model** (a task card of up to 3 files with an exact check, personal Mac only): `/delegate <plan file> · <task>`.
+2. The hook sends type, lint, and test errors back to Claude until they pass. Claude ticks tasks and commits after each phase. If it stops early, see "When something goes wrong".
+3. Approve any CLAUDE.md line Claude proposes after a repeated mistake, if the line is right.
+4. With every box ticked, run `/diff-review <feature>` in a new session. Claude writes its findings to `NN-<feature>-review.md` and fixes nothing.
 
 ### Stage 6: Refine
 
-1. Run `/refine @<folder>`, one folder at a time. Claude simplifies without changing behavior, tests after each file, and commits.
-2. Read its list of what it merged and what it left alone.
-3. Click through the affected screens.
+1. Run `/refine @<folder>`, one folder per run. Claude simplifies without changing behavior, tests after each file, and commits.
+2. Read its list of what it merged and what it left alone, then click through the affected screens.
 
 ### Stage 7: Review
 
-1. Use the app as a user would. Add each problem as a numbered item under the "My review" heading in `NN-<feature>-review.md`.
-2. Save screenshots of visual problems in `docs/screenshots/<feature>/` and name each in its item.
-3. Run `/fix docs/NN-<feature>-review.md`. Claude turns the list into a checklist, writes a failing test before each bug fix, then fixes, checks, ticks, and commits each item.
-4. Answer the questions it left under conflicting items, then run `/fix` again.
-5. With every box ticked, re-test the screens yourself.
-6. Commit and merge: `git add docs && git commit -m "NN-<feature>-review" && git checkout main && git merge <feature>`
-
-Repeat stages 4–7 for each feature above the release line.
+1. Use the app as a user would. Add each problem as a numbered item under "My review" in `NN-<feature>-review.md`. Save screenshots of visual problems in `docs/screenshots/<feature>/` and name each one in its item.
+2. Run `/fix docs/NN-<feature>-review.md`. Claude turns the list into a checklist, then fixes, checks, ticks, and commits each item, writing a failing test first for bugs where a test setup exists.
+3. Answer the questions it left under conflicting items, then run `/fix` again in a new session. It skips ticked items.
+4. With every box ticked, re-test the screens yourself.
+5. Commit and merge: `git add docs && git commit -m "NN-<feature>-review" && git checkout main && git merge <feature>`
 
 ### Stage 8: Launch
 
 1. Run `/security`. Claude writes `NN-security-review.md` and fixes nothing.
 2. Delete findings you disagree with, then run `/fix docs/NN-security-review.md`.
-3. In a fresh session, run `/launch <version>`, such as `/launch 0.1.0`. Claude writes `NN-launch-0-1-0.md`, does its own items, and lists yours with exact steps.
+3. Run `/launch <version>`, such as `/launch 0.1.0`. Claude writes `NN-launch-0-1-0.md`, does its own items, and lists yours with exact steps.
 4. Work through your items in order, confirming each before the next.
 5. Commit and tag: `git add docs && git commit -m "NN-launch-0-1-0" && git tag v0.1.0`
 
@@ -151,22 +162,26 @@ Use the smallest path that still puts a gate before code changes.
 | Situation | Steps |
 | --- | --- |
 | Small change (one or two files, under an hour) | 1. Branch. 2. Switch Claude Code to plan mode and describe the change. 3. Correct its plan in chat. 4. Approve, let it build, check the result. 5. Merge. |
-| Bug with a known symptom | 1. Branch. 2. Run `/research-bug <symptom>` at effort high. 3. Delete any bug you doubt. 4. Run `/fix docs/NN-<bug>-research.md`; Claude writes a failing test before each fix. 5. Merge. |
-| Independent features in the scope file | 1. Confirm they share no files or dependencies. 2. Ask Claude: `Create a git worktree and branch for each of <feature-a> and <feature-b>.` 3. Open a session in each worktree. 4. Run stages 4–7 in each. 5. Merge one at a time, running the tests after each. |
-| New feature on a live project | Run `/scope` to write a new scope file with the feature, then stages 4–7. |
+| Bug with a known symptom | 1. Branch. 2. `/research-bug <symptom>`. 3. Delete any bug you doubt. 4. `/fix docs/NN-<bug>-research.md` in a new session. 5. Merge. |
+| One task card-sized job (personal Mac) | 1. Worktree. 2. `/delegate <task>`. 3. Read Claude's report, and do any device check. 4. Merge. |
+| Independent features in the scope file | 1. Confirm they share no files or dependencies. 2. Ask Claude: `Create a git worktree and branch for each of <feature-a> and <feature-b>.` 3. Open a session in each worktree and run stages 4–7. 4. Merge one at a time, running the tests after each. |
+| New feature on a live project | Run `/scope` for a new scope file with the feature, then stages 4–7. |
 
 ## When something goes wrong
 
 | Symptom | Fix |
 | --- | --- |
 | Claude stops with a summary while tasks remain | Paste `Continue with the open items in the plan. If one is blocked, say what blocks it.` After two nudges on one task, find the blocker yourself. |
-| Claude reports "done" without testing | Check that CLAUDE.md has its Verification section and the hook fires. Then: `Run the real check for <task> and show me the output.` |
-| Claude adds features, files, or tests you didn't ask for | Add them to Non-Goals in 01-goal.md or approve a CLAUDE.md line against them. Revert with `git checkout -- <file>`. |
-| Research reads like it came from memory | Rerun it with `Use web search and link every source.` Check the sources are recent. |
+| Claude skipped part of the plan | Run `/build` on the missed tasks in a new session. Compaction may have pushed the plan out of view, but the file still has it. |
+| Claude reports "done" without testing | Check that CLAUDE.md has its Verification section and that the hook fires. Then: `Run the real check for <task> and show me the output.` |
+| Claude adds features, files, or tests you didn't ask for | Add them to Non-Goals in `01-goal.md`, or approve a CLAUDE.md line against them. Revert with `git checkout -- <file>`. |
+| Research reads like it came from memory | Rerun it with `Use web search and link every source.` Check that the sources are recent. |
 | The UI looks generic | Name the exact patterns to avoid, and add each new default to the list. |
-| A stage runs slow or expensive | Lower the effort one level before changing the prompt. |
-| Answers miss detail on a hard problem | Raise the effort one level, or switch from Sonnet to Opus. |
-| Claude skipped part of the plan | Run `/build` on the missed tasks in a fresh session. Compaction may have pushed the plan out of view; the file still has it. |
 | A phase broke something | `git revert` its commit, add a `NOTE:` to the plan saying what broke, and rerun `/build` for that phase. |
+| A correct fix doesn't change the bug | Check what's deployed (migrations, server functions, config) before writing another fix. |
 | A doc got the wrong number | Rename it to the next unused number before anything refers to it. |
-| You lost your place | Run `ls docs`: the highest number is the last stage you started. `git log --oneline` shows the last commit within it. |
+| You lost your place | `ls docs` shows the last stage you started (highest number); `git log --oneline` shows the last commit within it. |
+| The local model reports BLOCKED | The card was too big or unclear. Fix the card, or have Claude build that task. |
+| The local model follows Claude's rules, or ignores the card rules | Check that `~/.config/opencode/AGENTS.md` and the project's `AGENTS.md` both exist. Without a project `AGENTS.md`, OpenCode loads `CLAUDE.md` instead. |
+| The gate refuses the local model's commit | Read the error it prints, and send it back to the local model as one instruction. |
+| The local model builds a test harness | Add the folder under "No test setup" in `AGENTS.md`, and fix the card, not the code. |
