@@ -48,6 +48,9 @@ class Validation(unittest.TestCase):
         self.check_bad("/lab", {**LAB_BODY, "pages": [{"url": "https://example.test/", "label": "x" * 100}]})
         self.check_bad("/site", {"pages": LAB_BODY["pages"], "sample_path": "products"})
         self.check_bad("/lab", {**LAB_BODY, "pages": [{"url": "https://example.test/\x7f"}]})
+        self.check_bad("/lab", {**LAB_BODY, "pages": [{"url": "https://example.test/\ud800"}]})
+        self.check_bad("/lab", {**LAB_BODY, "pages": [{"url": "https://example.test/", "label": "\ud800"}]})
+        self.check_bad("/site", {"pages": LAB_BODY["pages"], "sample_path": "/\ud800"})
 
     def test_a_valid_body_becomes_toml_the_tools_can_read(self):
         body = {"device": "desktop", "pages": [

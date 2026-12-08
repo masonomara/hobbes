@@ -36,6 +36,7 @@ def toml_str(value):
     ensure_ascii=False keeps non-BMP characters as themselves (TOML has no surrogate pairs)."""
     if "\x7f" in value:
         raise ValueError("control characters aren't allowed")
+    value.encode()
     return json.dumps(value, ensure_ascii=False)
 
 

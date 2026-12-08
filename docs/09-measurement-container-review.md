@@ -54,7 +54,7 @@ Diff review of branch `phase-1-url-scan/measurement-container` against `main`, c
 
 10. **A lone surrogate in a URL or label passes validation, then crashes after the `200`.** `measure/server.py:117` raises `UnicodeEncodeError` (*reproduced* at the write). The stream ends with no `done` or `error` instead of a `400`, and the temp folder is left behind because the write is before the `try`.
 
-    - [ ] Files: `measure/server.py`, `measure/tests/test_server.py`. Check: unit test: a lone surrogate is rejected.
+    - [x] Files: `measure/server.py`, `measure/tests/test_server.py`. Check: unit test: a lone surrogate is rejected.
 
 11. **The crawl will probably fail on large sites.** `measure/hobbes/tools/crawl.py:220` passes every chosen page in one `--include-regex` argument. Linux limits one argument to 128 KiB, roughly 2,000 URLs. Without `sample_path`, every sitemap page is chosen. Unconfirmed: from reading the code, not run. `crawl.py` is Hazel's, unedited as planned.
 
