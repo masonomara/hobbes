@@ -46,7 +46,7 @@ Diff review of branch `phase-1-url-scan/measurement-container` against `main`, c
 
 8. **Long URLs that share their first 80 characters overwrite each other's files.** `measure/hobbes/tools/psi.py:76,84` truncate the slug. Two product URLs differing only in a trailing colour map to one file (*reproduced*), so one page's runs, median, and axe results replace the other's. The truncation is Hazel's; the server now accepts any URL (`server.py:56-61`). `seo.py` should be checked for the same pattern.
 
-    - [ ] Files: `measure/hobbes/tools/config.py`, `measure/hobbes/tools/psi.py`, `measure/hobbes/tools/seo.py`, `measure/tests/test_psi.py`. Check: unit test: URLs that share 80 characters get different files.
+    - [x] Files: `measure/hobbes/tools/config.py`, `measure/hobbes/tools/psi.py`, `measure/hobbes/tools/seo.py`, `measure/tests/test_psi.py`. Check: unit test: URLs that share 80 characters get different files.
 
 9. **The ranges median can differ from the median run's score when a run is lost.** `measure/hobbes/tools/psi.py:366` averages the two middle values, while `median_run()` (`psi.py:94`) takes the upper one. For 50, 60, 80, 90 the ranges say 70 and the canonical doc says 80 (*reproduced*). The plan says the two are equal (`08` line 207).
 
