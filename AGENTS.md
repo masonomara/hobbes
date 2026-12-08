@@ -1,0 +1,35 @@
+# Project facts for agents
+
+<!-- Keep this file short and factual: it is loaded on every local-model run.
+     Its presence also stops OpenCode from loading CLAUDE.md, whose rules are written for Claude, not the local model.
+     How to do a task card lives in ~/.config/opencode/AGENTS.md, not here. -->
+
+## Stack
+- Cloudflare Worker in TypeScript (wrangler, D1, `agents` SDK, Workflows), npm, vitest with `@cloudflare/vitest-plugin`
+- Measurement container in `measure/`: Python 3 stdlib server + Node (Lighthouse, axe-core, Puppeteer), built with Docker
+
+## Commands
+Run these from the repo root.
+- Install: `npm ci` (and `npm ci --prefix measure` for the container's Node deps)
+- Typecheck: `npm run typecheck`
+- Test one file: `npx vitest run test/auth.test.ts`
+- Test all: `npm test`
+- Python tests: `python3 -m unittest discover -s measure/tests`
+- Container smoke test (needs Docker): `bash measure/tests/smoke.sh`
+- Native build: none
+
+## Layout
+- `src/`: Worker code: entry (`index.ts`), auth, the site agent, the analysis workflow
+- `test/`: vitest tests for `src/`; D1 migrations are applied in setup
+- `migrations/`: D1 SQL migrations
+- `measure/`: measurement container (`server.py`, `lab.mjs`, `hobbes/tools/*.py`, `Dockerfile`); tests in `measure/tests/`
+- `docs/`: planning docs. Read only the plan file a task card names.
+
+## Conventions
+- TypeScript: no `any`. Use `unknown` only at system boundaries, and narrow it right away.
+- Validate only at system boundaries: user input and external APIs.
+- Don't add comments or docstrings to code you didn't change.
+- Python in `measure/` uses the stdlib only; tests use `unittest`.
+
+## No test setup
+- `measure/lab.mjs`, `measure/hobbes/tools/crawl.py`, `measure/hobbes/tools/job.py`: no unit tests; only `measure/tests/smoke.sh` covers them (needs Docker).
