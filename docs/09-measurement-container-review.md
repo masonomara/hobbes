@@ -42,7 +42,7 @@ Diff review of branch `phase-1-url-scan/measurement-container` against `main`, c
 
 7. **Pages with the same label overwrite each other in `ranges-<device>.json`.** `measure/hobbes/tools/psi.py:368` keys on the label. Without a `label`, `/products/a` and `/products/b` both become `/products`, and only one row survives (*reproduced*). The server allows missing and repeated labels.
 
-    - [ ] Files: `measure/hobbes/tools/psi.py`, `measure/tests/test_psi.py`. Check: unit test: two pages with one label keep two rows.
+    - [x] Files: `measure/hobbes/tools/psi.py`, `measure/tests/test_psi.py`. Check: unit test: two pages with one label keep two rows.
 
 8. **Long URLs that share their first 80 characters overwrite each other's files.** `measure/hobbes/tools/psi.py:76,84` truncate the slug. Two product URLs differing only in a trailing colour map to one file (*reproduced*), so one page's runs, median, and axe results replace the other's. The truncation is Hazel's; the server now accepts any URL (`server.py:56-61`). `seo.py` should be checked for the same pattern.
 

@@ -31,6 +31,7 @@ import json
 import statistics
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 # Golden path comes from hobbes.toml via config.py (one source per client).
@@ -356,6 +357,7 @@ def ranges(raw, urls, strategy):
                ("si_s", lambda lh: audit_s(lh, "speed-index")),
                ("benchmark_index", lambda lh: lh.get("environment", {}).get("benchmarkIndex", "—"))]
     out = {}
+    label_counts = Counter(label for label, _ in urls)
     for label, url in urls:
         lhs = [json.loads(rf.read_text()).get("lighthouseResult", {})
                for i in range(RUNS) for rf in [run_cache_path(raw, url, strategy, i)] if rf.exists()]
@@ -365,7 +367,10 @@ def ranges(raw, urls, strategy):
             if vals:
                 row[name] = {"median": statistics.median(vals), "low": min(vals), "high": max(vals), "runs": len(vals)}
         if row:
-            out[f"{label} — {strategy}"] = row
+            if label_counts[label] > 1:
+                out[f"{label} ({url}) — {strategy}"] = row
+            else:
+                out[f"{label} — {strategy}"] = row
     return out
 
 

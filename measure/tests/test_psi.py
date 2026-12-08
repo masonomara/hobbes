@@ -79,6 +79,20 @@ class Ranges(unittest.TestCase):
         self.assertEqual(r["perf"], {"median": 87, "low": 81, "high": 90, "runs": 5})
         self.assertEqual(r["lcp_s"], {"median": 2.5, "low": 2.0, "high": 3.0, "runs": 5})
 
+    def test_two_pages_same_label_keep_two_rows(self):
+        urls = [("/products", "https://example.test/products/a"),
+                ("/products", "https://example.test/products/b")]
+        psi.run_cache_path(self.raw, urls[0][1], "mobile", 0).write_text(
+            json.dumps(doc(0.5)))
+        psi.run_cache_path(self.raw, urls[1][1], "mobile", 0).write_text(
+            json.dumps(doc(0.9)))
+        r = psi.ranges(self.raw, urls, "mobile")
+        self.assertEqual(list(r.keys()),
+                         ["/products (https://example.test/products/a) — mobile",
+                          "/products (https://example.test/products/b) — mobile"])
+        self.assertEqual(r["/products (https://example.test/products/a) — mobile"]["perf"]["median"], 50)
+        self.assertEqual(r["/products (https://example.test/products/b) — mobile"]["perf"]["median"], 90)
+
     def test_a_missing_metric_is_skipped_and_runs_drops(self):
         self.write_runs([doc(0.8, 2000), doc(0.8, None), doc(0.8, 3000), doc(0.8, 4000), doc(0.8, 5000)])
         lcp = psi.ranges(self.raw, URLS, "mobile")["Home — mobile"]["lcp_s"]
