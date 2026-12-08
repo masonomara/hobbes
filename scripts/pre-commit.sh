@@ -4,13 +4,10 @@ before=$(git rev-parse -q --verify refs/stash)
 git stash push --keep-index --include-untracked -q -m pre-commit-check
 after=$(git rev-parse -q --verify refs/stash)
 run() {
-  # EDIT PER PROJECT: only scripts that exist in package.json
-  pnpm -s typecheck || return 1
-  pnpm -s test || return 1
-  # EDIT PER PROJECT: compile native code when native files change, e.g.
-  # if git diff --cached --name-only | grep -q '^apps/mobile/ios/'; then
-  #   xcodebuild ... build > /dev/null 2>&1 || return 1
-  # fi
+  npm run -s typecheck || return 1
+  npm test --silent || return 1
+  python3 -m unittest discover -s measure/tests || return 1
+  # Container smoke test needs Docker, so it isn't run here: bash measure/tests/smoke.sh
 }
 run; status=$?
 [ "$before" != "$after" ] && git stash pop -q
