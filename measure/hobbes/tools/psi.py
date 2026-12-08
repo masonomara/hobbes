@@ -103,6 +103,23 @@ def median_run(runs):
     return ordered[len(ordered) // 2]
 
 
+def run_lab(mode, url, device, timeout):
+    """Runs lab.mjs. On a timeout it sends SIGTERM first, so Puppeteer can close Chrome:
+    SIGKILL would leave Chrome running."""
+    with subprocess.Popen(["node", str(LAB), mode, url, device], stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True) as p:
+        try:
+            out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            p.terminate()
+            try:
+                p.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+            raise
+    return subprocess.CompletedProcess(p.args, p.returncode, out, err)
+
+
 def fetch(url, strategy, tries=2, timeout=150):
     """One local Lighthouse run, as a PSI-shaped doc, or None after `tries` failures.
     Raises Challenged when a challenge page stood in for the page: that run is never
@@ -110,8 +127,7 @@ def fetch(url, strategy, tries=2, timeout=150):
     last = None
     for attempt in range(1, tries + 1):
         try:
-            r = subprocess.run(["node", str(LAB), "lighthouse", url, strategy],
-                               capture_output=True, text=True, timeout=timeout)
+            r = run_lab("lighthouse", url, strategy, timeout)
             if r.returncode == 0:
                 d = json.loads(r.stdout)
                 page = d.pop("_page")

@@ -13,7 +13,6 @@ stood in for a page. Exit 3 on a challenge, 1 on any other failure.
 """
 
 import json
-import subprocess
 import sys
 import traceback
 from pathlib import Path
@@ -36,8 +35,8 @@ def lab(run, device):
     urls = config.golden_path()
     psi.capture(raw, urls, True, strategies=(device,), on_run=emit)
     for _label, url in urls:
-        r = subprocess.run(["node", str(psi.LAB), "axe", url, device],
-                           capture_output=True, text=True, timeout=150, check=True)
+        r = psi.run_lab("axe", url, device, 150)
+        r.check_returncode()
         d = json.loads(r.stdout)
         page = d.pop("_page")
         challenge.check(url, page["status"], page["title"], page["html"])

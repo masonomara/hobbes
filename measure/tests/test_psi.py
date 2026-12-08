@@ -157,6 +157,20 @@ class PathCollision(unittest.TestCase):
                             seo.cache_path(self.raw, b))
 
 
+class Timeout(unittest.TestCase):
+    def test_a_timeout_lets_the_runner_clean_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = Path(tmp) / "runner.mjs"
+            runner.write_text(
+                'import { writeFileSync } from "node:fs";\n'
+                'process.on("SIGTERM", () => { writeFileSync(process.argv[3], "cleaned"); process.exit(); });\n'
+                "setInterval(() => {}, 1000);\n")
+            marker = Path(tmp) / "marker"
+            with mock.patch.object(psi, "LAB", runner):
+                self.assertIsNone(psi.fetch(str(marker), "mobile", tries=1, timeout=3))
+            self.assertTrue(marker.exists())
+
+
 class ConfigPath(unittest.TestCase):
     def test_hobbes_toml_env_var_is_read(self):
         self.assertEqual(config.golden_path(), URLS)
