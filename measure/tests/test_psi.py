@@ -156,6 +156,13 @@ class PathCollision(unittest.TestCase):
         self.assertNotEqual(seo.cache_path(self.raw, a),
                             seo.cache_path(self.raw, b))
 
+    def test_a_measured_page_that_collides_with_none_keeps_hazels_name(self):
+        # Hazel's evaluation.py rebuilds the SEO filename itself.
+        for url in ("https://example.test/", "https://example.test/products/" + "a" * 80):
+            hazel = "".join(c if c.isalnum() else "_" for c in url)[:80]
+            with mock.patch.object(psi, "golden_path", return_value=[("Page", url)]):
+                self.assertEqual(seo.cache_path(self.raw, url).name, f"{hazel}.seo.json")
+
 
 class Timeout(unittest.TestCase):
     def test_a_timeout_lets_the_runner_clean_up(self):

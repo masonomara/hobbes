@@ -74,8 +74,17 @@ def resolve_run_dir(args):
     return d
 
 
+def _hazel_slug(url):
+    return "".join(c if c.isalnum() else "_" for c in url)[:80]
+
+
 def slug(url):
-    return "".join(c if c.isalnum() else "_" for c in url)[:80] + "-" + hashlib.sha1(url.encode()).hexdigest()[:8]
+    """The filename stem for a URL. Hazel's evaluation.py rebuilds it on its own, so it stays
+    Hazel's unless truncation could make two measured pages share a file."""
+    short = _hazel_slug(url)
+    if len(url) <= 80 or {u for _, u in golden_path() if _hazel_slug(u) == short} == {url}:
+        return short
+    return f"{short}-{hashlib.sha1(url.encode()).hexdigest()[:8]}"
 
 
 def cache_path(raw, url, strategy):
