@@ -76,11 +76,22 @@ About 10 minutes.
   `-n` keeps any file the project already has. Merge those by hand.
 - [ ] **Fill in AGENTS.md.** Replace each `<...>` with this project's stack, commands, and layout. The local model reads it on every `/delegate`. As long as the file exists, OpenCode also skips CLAUDE.md, whose rules are written for Claude.
 - [ ] **Add the check hook.** Paste into Claude Code: `Add a Stop hook to .claude/settings.json that runs whichever of this project's typecheck, lint and test scripts exist once each time you finish responding. If any fails, block the stop and send the errors back to you so you fix them before handing back to me. Use stop_hook_active so it can't loop forever.` To test it, ask Claude to introduce one type error and then stop.
-- [ ] **Install the pre-commit gate.** `ln -sf ../../scripts/pre-commit.sh .git/hooks/pre-commit`, then edit the `EDIT PER PROJECT` lines in `scripts/pre-commit.sh` to this project's checks. It checks exactly what is staged and refuses the commit if any check fails.
+- [ ] **Install the pre-commit gate.** `ln -sf ../../scripts/pre-commit.sh .git/hooks/pre-commit`. It runs the project's `typecheck` and `test` scripts, if they exist, on exactly what is staged, using whichever package manager the lockfile names. It refuses the commit if any check fails. Add checks that live outside package.json (Python tests, a native build) under `EDIT PER PROJECT`. Then test it: `./scripts/pre-commit.sh; echo "exit: $?"` should end with `exit: 0`.
 - [ ] **Confirm the commands load.** In a new session, type `/`. All 19 commands should appear.
 - [ ] **Commit.** `git add -A && git commit -m "Set up Claude workflow"`
+- [ ] **Test `/delegate`** (personal Mac). Run `git checkout -b delegate-test`, then in Claude Code `/delegate Rename one unclear local variable in <file> and run the typecheck`. When Claude reports back, run `grep -A6 RESULT ~/do-logs/<card-id>.log`. You should see `RESULT: DONE` and a commit hash. (Use `grep`, not `tail`: OpenCode prints the diff after the result.) Clean up with `git checkout - && git branch -D delegate-test`.
 
 If a command or hook misbehaves, ask Claude Code how your version handles it. These features change between releases.
+
+## Update a project set up with an older version
+
+Pull your copy of this repo (these commands assume `~/claude-setup`). Then, from the project root, see what differs:
+```sh
+diff -rq ~/claude-setup/.claude/commands .claude/commands
+diff -q ~/claude-setup/CLAUDE.md CLAUDE.md
+ls AGENTS.md docs/templates/task-card.md scripts/pre-commit.sh
+```
+For each file that differs, run `diff` on it. Copy the new version over only if the project's side has nothing you added on purpose; otherwise merge by hand. Copy in any file `ls` says is missing, then do the matching setup steps above.
 
 ## The stages
 
@@ -181,6 +192,7 @@ Use the smallest path that still puts a gate before code changes.
 | A correct fix doesn't change the bug | Check what's deployed (migrations, server functions, config) before writing another fix. |
 | A doc got the wrong number | Rename it to the next unused number before anything refers to it. |
 | You lost your place | `ls docs` shows the last stage you started (highest number); `git log --oneline` shows the last commit within it. |
+| Every commit is refused right after setup | Run `./scripts/pre-commit.sh` to see which check fails. If it's a check the project doesn't have, edit `EDIT PER PROJECT`. |
 | The local model reports BLOCKED | The card was too big or unclear. Fix the card, or have Claude build that task. |
 | The local model follows Claude's rules, or ignores the card rules | Check that `~/.config/opencode/AGENTS.md` and the project's `AGENTS.md` both exist. Without a project `AGENTS.md`, OpenCode loads `CLAUDE.md` instead. |
 | The gate refuses the local model's commit | Read the error it prints, and send it back to the local model as one instruction. |
