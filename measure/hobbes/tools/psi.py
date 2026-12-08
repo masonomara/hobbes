@@ -368,7 +368,7 @@ def ranges(raw, urls, strategy):
         for name, read in readers:
             vals = [v for v in (read(lh) for lh in lhs) if isinstance(v, (int, float))]
             if vals:
-                row[name] = {"median": statistics.median(vals), "low": min(vals), "high": max(vals), "runs": len(vals)}
+                row[name] = {"median": statistics.median_high(vals), "low": min(vals), "high": max(vals), "runs": len(vals)}
         if row:
             if label_counts[label] > 1:
                 out[f"{label} ({url}) — {strategy}"] = row
