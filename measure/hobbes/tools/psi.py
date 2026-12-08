@@ -27,6 +27,7 @@ Prints the scorecard tables to stdout. Raw *.psi.json caches go in raw/. No
 per-tool file is written unless --out is given.
 """
 
+import hashlib
 import json
 import statistics
 import subprocess
@@ -73,17 +74,19 @@ def resolve_run_dir(args):
     return d
 
 
+def slug(url):
+    return "".join(c if c.isalnum() else "_" for c in url)[:80] + "-" + hashlib.sha1(url.encode()).hexdigest()[:8]
+
+
 def cache_path(raw, url, strategy):
-    slug = "".join(c if c.isalnum() else "_" for c in url)[:80]
-    return raw / f"{slug}-{strategy}.psi.json"
+    return raw / f"{slug(url)}-{strategy}.psi.json"
 
 
 def run_cache_path(raw, url, strategy, i):
     """Per-run cache for the median-of-3 (run 0/1/2). The selected median is
     written to cache_path() — the canonical doc the scorecard AND findings read —
     so downstream sees one coherent run, while these keep the raw three for resume."""
-    slug = "".join(c if c.isalnum() else "_" for c in url)[:80]
-    return raw / f"{slug}-{strategy}-r{i}.psi.json"
+    return raw / f"{slug(url)}-{strategy}-r{i}.psi.json"
 
 
 def perf_score(d):

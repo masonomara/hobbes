@@ -134,6 +134,22 @@ class SeoFetch(unittest.TestCase):
             self.assertIsNone(seo.fetch("https://example.test/x", True, self.raw))
 
 
+class PathCollision(unittest.TestCase):
+    def setUp(self):
+        self.raw = Path("raw")
+
+    def test_urls_sharing_80_chars_get_different_paths(self):
+        long = "https://example.test/products/" + "a" * 80
+        a = long + "-red"
+        b = long + "-blue"
+        self.assertNotEqual(psi.cache_path(self.raw, a, "mobile"),
+                            psi.cache_path(self.raw, b, "mobile"))
+        self.assertNotEqual(psi.run_cache_path(self.raw, a, "mobile", 0),
+                            psi.run_cache_path(self.raw, b, "mobile", 0))
+        self.assertNotEqual(seo.cache_path(self.raw, a),
+                            seo.cache_path(self.raw, b))
+
+
 class ConfigPath(unittest.TestCase):
     def test_hobbes_toml_env_var_is_read(self):
         self.assertEqual(config.golden_path(), URLS)

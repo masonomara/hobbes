@@ -38,6 +38,7 @@ from pathlib import Path
 import challenge
 import config
 from config import golden_path  # one source of the golden path (shared with psi.py)
+from psi import slug
 DEFAULT_URLS = golden_path()
 TOOLS = Path(__file__).resolve().parent
 HOBBES = TOOLS.parent
@@ -65,8 +66,7 @@ def resolve_run_dir(args):
 
 
 def cache_path(raw, url):
-    slug = "".join(c if c.isalnum() else "_" for c in url)[:80]
-    return raw / f"{slug}.seo.json"
+    return raw / f"{slug(url)}.seo.json"
 
 
 def site_cache(raw):
