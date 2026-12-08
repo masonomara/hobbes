@@ -50,7 +50,7 @@ Diff review of branch `phase-1-url-scan/measurement-container` against `main`, c
 
 9. **The ranges median can differ from the median run's score when a run is lost.** `measure/hobbes/tools/psi.py:366` averages the two middle values, while `median_run()` (`psi.py:94`) takes the upper one. For 50, 60, 80, 90 the ranges say 70 and the canonical doc says 80 (*reproduced*). The plan says the two are equal (`08` line 207).
 
-    - [ ] Files: `measure/hobbes/tools/psi.py`, `measure/tests/test_psi.py`. Check: unit test: with 4 runs, the ranges median is the median run's score.
+    - [x] Files: `measure/hobbes/tools/psi.py`, `measure/tests/test_psi.py`. Check: unit test: with 4 runs, the ranges median is the median run's score.
 
 10. **A lone surrogate in a URL or label passes validation, then crashes after the `200`.** `measure/server.py:117` raises `UnicodeEncodeError` (*reproduced* at the write). The stream ends with no `done` or `error` instead of a `400`, and the temp folder is left behind because the write is before the `try`.
 
