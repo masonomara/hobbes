@@ -4,6 +4,10 @@ Feature: **Findings catalog** (`04-scope.md`, Phase 1). Turns raw captures into 
 
 Depends on: *Measurement container* (built, `08`, reviewed in `09`). *First scan with live progress*, *Passive security checks*, *Legal checks*, *Fix pipeline*, *UX Swarm golden-path beta*, *Prompt export*, the `hobbes` CLI, and *Agentic Browsing findings* build on it.
 
+[NOTE: I want this to be as perfect as linear’s website or apple notes. Simple purpose, simple design, simple architecture, simple implementation. Cut taglines, helper text, and secondary labels. If a screen needs them to make sense, fix the layout. Every decision should elevate the user experience (UX), the developer experience (DX), and agent experience (AX) at once, without breaking anything]
+
+[NOTE: ULTIMATE GOAL IS TO MAKE MONEY]
+
 ## What exists today
 
 - **Hazel's catalog** (`reference-projects/hazel/hobbes/tools/evaluation.py`, 1,109 lines, read in full):
@@ -85,7 +89,7 @@ This splits the research sketch's per-run `findings` table in two, because a per
 - **Key by title, or by Hazel's `A11Y-1`.** Titles carry counts and IDs are positions, so both change when nothing was fixed.
 - **One key per check and page.** Finer reopen tracking, but many more rows, and Hazel, the plan template, and a fix all work per check. Pages stay in `golden` and `site`.
 - **Systems = Hazel's five domains.** Simplest and an exact match, but "Performance" isn't one PR, and Hazel's own template says systems cut across domains.
-- **Systems grouped by an LLM.** Against the goal's non-goal: findings stay deterministic. The plan stage can still split or merge systems for a fix.
+- **Systems grouped by an LLM.** Against the goal's non-goal: findings stay deterministic. The plan stage can still split or merge systems for a fix. [NOTE: this is a big emphasis, thank you for mentioning it]
 - **Ignore `.axe.json` until a later feature.** Strict byte parity on every `raw/`, but the full axe pass the measurement container runs would have no reader, and no later Phase 1–3 feature claims it.
 - **Resolve findings on a partial catalog** (for example after the first Lighthouse run). Sitewide and timing findings would resolve whenever their inputs hadn't landed yet. Only a complete run's catalog goes to `recordFindings`.
 
@@ -105,6 +109,8 @@ measure/tests/
 src/site-agent.ts      Catalog types, two migrations, recordFindings()
 test/findings.test.ts  new: lifecycle, R2 writes, repeat safety
 ```
+
+[NOTE: i want all prompts to agents to be compiled and audited, I want to rewrite them maintianign fidelity, jsut tuned up so they are written according to how the agent(s) we are using them best respond to prompts according to any developer docs (e.g. https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)]
 
 `Dockerfile` doesn't change: `COPY hobbes/tools` already copies the folder. `wrangler.jsonc` doesn't change: `FILES` is already bound.
 
@@ -228,6 +234,8 @@ BY_KEY = {
 def system_for(key, domain):
     return BY_KEY.get(key, CATCH_ALL[domain])
 ```
+
+[NOTE: are we sure systems are deterministic?]
 
 ### `job.py findings`
 
@@ -499,3 +507,5 @@ Only one run is queued or running per site (`startAnalysis()`), and a run must b
 - Check: the four commands above.
 - Done when: all pass and the note is written.
 - Out of scope: wiring the Workflow. Don't push.
+
+[NOTE: this doc doesnt mention hwo we are going to be basing our non-deterministic workflow off of our .claude/commands, im not sur eif this is the pahse to incorproate them or not but that needs to be evident.]
