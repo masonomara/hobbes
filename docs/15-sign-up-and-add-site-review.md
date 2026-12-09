@@ -22,7 +22,8 @@ Diff review of branch `phase-1-url-scan/sign-up-and-add-site` against `main`, ch
     - *Fixed: every trailing dot is removed before the check. .localdomain and .private are on the list now too.*
 
 3. **Removing a site while its scan is running makes the scan call a deleted agent.** `src/site-agent.ts:97-100`, `src/site-agent.ts:134`. `remove()` deletes the agent's tables, but the Workflow keeps going and calls `markRun`, which throws "no such table: analysis_runs". One run of `test/sites.test.ts` printed this 40 times, and the tests still pass. From reading, a later Workflow call can also wake the agent again and recreate its empty tables, which nothing then deletes. `docs/04-scope.md` already gives "stop a running scan" to *First scan*, so you may choose to leave this until then. The window is tiny today because every scan fails at once, but it grows to the length of a real scan.
-    - [ ] Files: `src/site-agent.ts`, `test/sites.test.ts`. Check: removing a site mid-scan logs no uncaught errors and leaves no tables behind.
+    - [x] Files: `src/site-agent.ts`, `test/sites.test.ts`. Check: removing a site mid-scan logs no uncaught errors and leaves no tables behind.
+    - *Fixed: removing a site stops its Workflow before deleting the tables. This does the 'stop a running scan' part of *First scan* in `04-scope.md`; deleting R2 files is still left for it. Checked in the local Workflows runtime, not on Cloudflare.*
 
 4. **Signing out can show an error page.** `src/auth.ts:69-73`. If any one of the user's site agents fails, `signOut` throws before it clears the cookie. The session is already deleted, so the user is signed out (confirmed), but that agent's sockets may stay open until the next broadcast after the session's original expiry, up to 30 days.
     - [ ] Files: `src/auth.ts`, `test/auth.test.ts`. Check: new test: with one failing agent, sign-out still redirects and clears the cookie, and the other sites' sockets close.

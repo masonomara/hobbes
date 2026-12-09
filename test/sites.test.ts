@@ -218,6 +218,24 @@ describe("removal", () => {
     expect(await tablesOf(site.id)).not.toContain("analysis_runs");
   });
 
+  it("stops a running scan, so nothing wakes the removed agent and recreates its tables", async () => {
+    const user = await newUser();
+    const markRun = vi.spyOn(SiteAgent.prototype, "markRun");
+    const ids: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      await add(user, `mid-scan${i}.com`);
+      const site = (await sitesOf(user.id))[0]!;
+      ids.push(site.id);
+      await removeSite(post("/sites/remove", { site: site.id }), env, user);
+    }
+    // Long enough for a Workflow that wasn't stopped to call its agent again.
+    await new Promise((r) => setTimeout(r, 500));
+    const calls = await Promise.allSettled(markRun.mock.results.map((r) => r.value));
+    markRun.mockRestore();
+    expect(calls.filter((c) => c.status === "rejected")).toEqual([]);
+    for (const id of ids) expect(await tablesOf(id)).not.toContain("hobbes_schema");
+  });
+
   it("does nothing when a Member removes", async () => {
     const owner = await newUser();
     const member = await newUser();

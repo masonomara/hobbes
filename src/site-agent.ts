@@ -93,10 +93,23 @@ export class SiteAgent extends Agent<Env, SiteState> {
     }
   }
 
-  // Closes every socket and deletes everything this agent stores.
+  // Closes every socket, stops a running scan, and deletes everything this agent stores.
   async remove() {
     for (const connection of this.getConnections()) connection.close(4004, "Site removed");
+    if (this.state.run) await this.stopWorkflow(this.state.run.id);
     await this.destroy();
+  }
+
+  // A Workflow left running would call this agent after its tables are gone, and wake it to make new
+  // ones. It can outlive its run's "failed" or "complete", so this asks the Workflow, not the run.
+  private async stopWorkflow(runId: string) {
+    try {
+      const { status } = await this.getWorkflowStatus("ANALYSIS_WORKFLOW", runId);
+      if (!["complete", "errored", "terminated"].includes(status)) await this.terminateWorkflow(runId);
+    } catch (error) {
+      // It never started, has just ended, or is too old to look up. None of those stops a removal.
+      console.warn(`Workflow of run ${runId} wasn't stopped:`, error);
+    }
   }
 
   // Access is checked once, at connect, so a socket whose session has since expired is closed
