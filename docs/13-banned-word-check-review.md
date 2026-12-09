@@ -28,7 +28,7 @@ Every task in the plan's checklist is done, and `src/banned-words.ts` matches th
     - [x] Files: `test/banned-words.test.ts`. Check: the new "auth has no banned words" test passes.
 
 5. **No rule covers a hit in Lighthouse's or axe's own text.** `docs/04-scope.md:21`. The note covers Hobbes's words (reword) and the customer's words (drop the line). Findings also use Lighthouse and axe titles and descriptions directly (`measure/hobbes/tools/evaluation.py:321`, `:438`, `:888`, `:1028`). Hobbes can't reword those at the source, and dropping a title leaves the finding without one. No finding hits this today: the only two matches in the pinned Lighthouse's English strings don't reach a finding, and axe's rule text has none (checked). A version bump could change that.
-    - [ ] Files: `docs/04-scope.md`. Check: read the new rule against the title fallbacks in `evaluation.py`.
+    - [x] Files: `docs/04-scope.md`. Check: read the new rule against the title fallbacks in `evaluation.py`.
 
 6. **A listed risk doesn't happen today (doc only).** `docs/12-banned-word-check-plan.md:89` says Lighthouse's "spec-compliant" deprecation message is a hit. The function does match it, but `evaluation.py:1021` takes only the item's source URL for that audit, so the message never reaches a finding.
     - [ ] Files: `docs/12-banned-word-check-plan.md`. Check: read against `evaluation.py:1019-1024`.
