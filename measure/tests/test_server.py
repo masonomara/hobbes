@@ -116,12 +116,16 @@ class Http(unittest.TestCase):
         return r.status, r.read().decode()
 
     def test_findings_rejects_bad_file_names_and_values(self):
-        for name in ("../x.psi.json", "a/b.psi.json", "x.txt"):
+        for name in ("../x.psi.json", "a/b.psi.json", "x.txt", "中" * 120 + ".psi.json"):
             body = {**FINDINGS_BODY, "files": {name: "{}", "crawl.json": "{}"}}
             self.assertEqual(self.post("/findings", body)[0], 400, name)
         body = {**FINDINGS_BODY, "files": {"crawl.json": {"a": 1}}}
         self.assertEqual(self.post("/findings", body)[0], 400)
         self.assertEqual(self.post("/findings", {**FINDINGS_BODY, "files": []})[0], 400)
+
+    def test_findings_accepts_a_non_ascii_slug(self):
+        body = {**FINDINGS_BODY, "files": {"crawl.json": "{}", "https___ex_com_café-mobile.psi.json": "{}"}}
+        self.assertEqual(self.post("/findings", body)[0], 200)
 
     def test_findings_rejects_a_body_over_the_cap(self):
         s = socket.create_connection(("127.0.0.1", self.port))

@@ -40,7 +40,8 @@ VERSIONS_FILE = HERE / "versions.json"
 MAX_BODY = 64 * 1024
 MAX_FINDINGS_BODY = 64 * 1024 * 1024
 MAX_PAGES = 10
-FILE_NAME = re.compile(r"[A-Za-z0-9_-]{1,120}\.(psi|axe|seo)\.json|crawl\.json")
+# \w is Unicode-aware, so it covers every str.isalnum() character psi.slug keeps.
+FILE_NAME = re.compile(r"[\w-]{1,120}\.(psi|axe|seo)\.json|crawl\.json")
 
 busy = threading.Lock()
 
@@ -93,7 +94,7 @@ def validate_files(body):
     if not isinstance(files, dict) or not files:
         raise ValueError("files must be an object of file names to text")
     for name, text in files.items():
-        if not FILE_NAME.fullmatch(name):
+        if not FILE_NAME.fullmatch(name) or len(name.encode()) > 255:
             raise ValueError(f"bad file name: {name[:60]}")
         if not isinstance(text, str):
             raise ValueError(f"{name} must be a string")
