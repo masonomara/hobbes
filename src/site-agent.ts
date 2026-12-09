@@ -1,0 +1,147 @@
+import { Agent, type Connection, type ConnectionContext } from "agents";
+
+type RunStatus = "queued" | "running" | "complete" | "failed";
+type Run = { id: string; status: RunStatus; startedAt: string; finishedAt: string | null; error: string | null };
+export type SiteState = { run: Run | null };
+
+type RunRow = {
+  id: string;
+  status: RunStatus;
+  started_at: string;
+  finished_at: string | null;
+  error: string | null;
+};
+
+// Append-only. Each agent applies what it hasn't seen when it wakes.
+export const MIGRATIONS = [
+  `CREATE TABLE analysis_runs (
+     id TEXT PRIMARY KEY,
+     trigger TEXT NOT NULL CHECK (trigger IN ('manual', 'signup', 'schedule', 'deploy')),
+     status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'complete', 'failed')),
+     raw_prefix TEXT NOT NULL,
+     error TEXT,
+     started_at TEXT NOT NULL,
+     finished_at TEXT
+   )`,
+];
+
+// Set by the Worker's guard on each agent request: the session's expiry, in epoch milliseconds.
+export const SESSION_EXPIRES_HEADER = "x-hobbes-session-expires";
+type ConnectionInfo = { sessionExpiresAt: number };
+
+// Every run will cost a crawl and a container, so each site gets a rolling daily cap.
+// Provisional: the number will vary by plan once billing exists.
+const DAILY_RUN_CAP = 20;
+const DAY_MS = 86_400_000;
+
+// Which statuses a run may move from, per target status.
+const ALLOWED_FROM: Record<Exclude<RunStatus, "queued">, RunStatus[]> = {
+  running: ["queued"],
+  complete: ["running"],
+  failed: ["queued", "running"],
+};
+
+export class SiteAgent extends Agent<Env, SiteState> {
+  initialState: SiteState = { run: null };
+
+  async onStart() {
+    const sql = this.ctx.storage.sql;
+    this.ctx.storage.transactionSync(() => {
+      sql.exec("CREATE TABLE IF NOT EXISTS hobbes_schema (version INTEGER NOT NULL)");
+      const version = sql.exec<{ version: number }>("SELECT version FROM hobbes_schema").toArray()[0]?.version ?? 0;
+      for (const statement of MIGRATIONS.slice(version)) sql.exec(statement);
+      sql.exec("DELETE FROM hobbes_schema");
+      sql.exec("INSERT INTO hobbes_schema (version) VALUES (?)", MIGRATIONS.length);
+    });
+  }
+
+  // Browsers watch; only the Worker and the Workflow change state.
+  shouldConnectionBeReadonly() {
+    return true;
+  }
+
+  onConnect(connection: Connection<ConnectionInfo>, ctx: ConnectionContext) {
+    connection.setState({ sessionExpiresAt: Number(ctx.request.headers.get(SESSION_EXPIRES_HEADER)) });
+  }
+
+  // Access is checked once, at connect, so a socket whose session has since expired is closed
+  // before it can receive anything new.
+  override setState(state: SiteState) {
+    const now = Date.now();
+    for (const connection of this.getConnections<ConnectionInfo>()) {
+      // A missing or unreadable expiry counts as expired.
+      if (!((connection.state?.sessionExpiresAt ?? 0) > now)) connection.close(4001, "Session expired");
+    }
+    super.setState(state);
+  }
+
+  currentRun(): Run | null {
+    return this.state.run;
+  }
+
+  async startAnalysis(
+    trigger: "manual" | "signup",
+  ): Promise<{ runId: string; started: boolean } | { retryAfterSeconds: number }> {
+    // No await between these checks and the insert, so two requests can't both start a run.
+    const active = this.sql<{ id: string }>`SELECT id FROM analysis_runs WHERE status IN ('queued', 'running')`[0];
+    if (active) return { runId: active.id, started: false };
+    const now = Date.now();
+    const recent = this.sql<{ started_at: string }>`
+      SELECT started_at FROM analysis_runs WHERE started_at > ${new Date(now - DAY_MS).toISOString()} ORDER BY started_at`;
+    if (recent.length >= DAILY_RUN_CAP) {
+      // The window has room again once this run is more than a day old.
+      const freedAt = Date.parse(recent[recent.length - DAILY_RUN_CAP]!.started_at) + DAY_MS;
+      return { retryAfterSeconds: Math.ceil((freedAt - now) / 1000) };
+    }
+    const id = crypto.randomUUID();
+    const startedAt = new Date().toISOString();
+    this.sql`INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at)
+             VALUES (${id}, ${trigger}, 'queued', ${`sites/${this.name}/runs/${id}/raw/`}, ${startedAt})`;
+    this.setState({ run: { id, status: "queued", startedAt, finishedAt: null, error: null } });
+    try {
+      await this.runWorkflow("ANALYSIS_WORKFLOW", { runId: id }, { id });
+    } catch (error) {
+      // No Workflow exists to finish this run, so fail it here or it would block the site.
+      // The raw error may carry internal detail, so members get a fixed message and the log gets the rest.
+      console.error(`Analysis run ${id} couldn't start:`, error);
+      await this.markRun(id, "failed", "The analysis couldn't start");
+      throw error;
+    }
+    return { runId: id, started: true };
+  }
+
+  // Called only by AnalysisWorkflow from inside a durable step, so it must be safe to repeat.
+  async markRun(runId: string, status: Exclude<RunStatus, "queued">, error: string | null = null) {
+    const row = this.sql<RunRow>`SELECT id, status, started_at, finished_at, error FROM analysis_runs WHERE id = ${runId}`[0];
+    if (!row) throw new Error(`Unknown run ${runId}`);
+    let current = row;
+    if (row.status !== status) {
+      // A finished run stays finished.
+      if (row.status === "complete" || row.status === "failed") return;
+      if (!ALLOWED_FROM[status].includes(row.status)) throw new Error(`Run ${runId} can't go ${row.status} → ${status}`);
+      const finishedAt = status === "running" ? null : new Date().toISOString();
+      // The summary lands before "complete" does, so a run is never complete without it. If this
+      // write fails, the run stays running and the Workflow's fail step can still mark it failed.
+      if (status === "complete") await this.recordLatestRun(finishedAt!);
+      this.sql`UPDATE analysis_runs SET status = ${status}, error = ${error}, finished_at = ${finishedAt} WHERE id = ${runId}`;
+      current = { ...row, status, error, finished_at: finishedAt };
+    }
+    // A retried step for an older run must not overwrite the live run's state or the D1 summary.
+    if (this.state.run?.id !== runId) return;
+    this.setState({
+      run: {
+        id: current.id,
+        status: current.status,
+        startedAt: current.started_at,
+        finishedAt: current.finished_at,
+        error: current.error,
+      },
+    });
+    // Repeated on a step retry, so a failed D1 write is retried until it lands.
+    if (status === "failed") await this.recordLatestRun(current.finished_at!);
+  }
+
+  private async recordLatestRun(finishedAt: string) {
+    await this.env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(finishedAt, this.name).run();
+  }
+}
