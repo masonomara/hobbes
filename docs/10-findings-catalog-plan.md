@@ -373,8 +373,8 @@ Only one run is queued or running per site (`startAnalysis()`), and a run must b
 
 ### Smoke test (`measure/tests/smoke.sh`, Docker)
 
-- [ ] Check 6a: on the container's `raw/` without its `.axe.json` files, the port and Hazel's unchanged `evaluation.py` write the same markdown except the `Site:` line, and it holds `A11Y-1`, `SEO-1`, `PERF-1`, `SEC-1`, and `BP-1` (the current check).
-- [ ] Check 6b: `POST /findings` with that run's median, axe, SEO, and crawl files → `200`, with at least one finding in every domain, every key unique, and every system in `systems`.
+- [x] Check 6a: on the container's `raw/` without its `.axe.json` files, the port and Hazel's unchanged `evaluation.py` write the same markdown except the `Site:` line, and it holds `A11Y-1`, `SEO-1`, `PERF-1`, `SEC-1`, and `BP-1` (the current check).
+- [x] Check 6b: `POST /findings` with that run's median, axe, SEO, and crawl files → `200`, with at least one finding in every domain, every key unique, and every system in `systems`.
 
 ### Commands
 
@@ -405,7 +405,7 @@ Only one run is queued or running per site (`startAnalysis()`), and a run must b
 ### Phase 2: The `/findings` endpoint
 - [x] `job.py findings`, test first
 - [x] `server.py` `POST /findings`, test first
-- [ ] Smoke check 6a and 6b
+- [x] Smoke check 6a and 6b
 
 ### Phase 3: Findings lifecycle in the site agent
 - [ ] Migrations, types, and `recordFindings()`, tests first
