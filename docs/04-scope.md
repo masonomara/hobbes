@@ -13,11 +13,16 @@ Delivers: anyone signs up, enters a URL, watches the scan run live, and gets a s
   - Depends on: none · independent
   - Size: L
   - First release: yes
-- [ ] **Findings catalog**: turns raw captures into findings with stable IDs that dedupe across runs and reopen on regression, grouped into systems, each with its check, evidence, and affected pages. Matches Hazel's `evaluation.py` output on the same `raw/`.
+- [x] **Findings catalog**: turns raw captures into findings with stable IDs that dedupe across runs and reopen on regression, grouped into systems, each with its check, evidence, and affected pages. Matches Hazel's `evaluation.py` output on the same `raw/`.
   - Depends on: Measurement container
   - Size: M
   - First release: yes
-- [ ] **Banned-word check**: a deterministic scan for "compliant", "ADA-proof", and the rest of the banned list, run on every PR body, report, email, and dashboard string before it goes out.
+- [x] **Banned-word check**: a deterministic scan for "compliant", "ADA-proof", and the rest of the banned list, run on every PR body, report, email, and dashboard string before it goes out.
+  - *From `12-banned-word-check-plan.md` (decided 2026-12-09): nothing sends text yet, so each feature below calls `bannedWords()` (`src/banned-words.ts`) on the text as the reader sees it, not its HTML, and sends only when it returns nothing. Quotes, code, and URLs aren't exempt. A hit in Hobbes's own words is reworded. A hit in text quoted from the customer's site drops that line and keeps the finding. A hit in Lighthouse's or axe's own text drops that text and keeps the finding, with the audit or rule ID as its title if the title was dropped.*
+    - *PR titles, bodies, and comments: Fix pipeline, Before/after review, One-click revert, `<Hobbes />` script and ingestion (its install PR), Preview environments, Regression guard.*
+    - *Emails: Sign up and add a site, Shopify blocked-scan handling, Weekly email digest.*
+    - *Reports: Reports.*
+    - *Dashboard: Scorecard and Findings screens adds its source to the list in `test/banned-words.test.ts` and scans each finding's text and evidence. Fix request and Fix detail scans the plan's key points.*
   - Depends on: none · independent
   - Size: S
   - First release: yes
