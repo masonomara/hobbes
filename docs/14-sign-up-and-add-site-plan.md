@@ -872,8 +872,8 @@ From Business Rules: **every limit is enforced server-side**, and the banned-wor
 - [x] **Score**: four 100s make 100; 99 performance and the rest 100 makes 99; the example in The score makes 73.
 - [x] **Limits**: of 12 parallel adds, 10 succeed; the 21st add in a day fails even after removals, and works again a day later.
 - [x] **Removal**: an Owner's removal closes open sockets with `4004`, hides the site from every member, and makes its API return `404`; a Member's does nothing.
-- [ ] **Routes**: the whole path from email to a listed site through `exports.default.fetch`; `POST /sites` signed out goes to `/sign-in`; a form post with a foreign `Origin` gets `403`.
-- [ ] **Banned words**: the six new source files join the list in `test/banned-words.test.ts`.
+- [x] **Routes**: the whole path from email to a listed site through `exports.default.fetch`; `POST /sites` signed out goes to `/sign-in`; a form post with a foreign `Origin` gets `403`.
+- [x] **Banned words**: the six new source files join the list in `test/banned-words.test.ts`.
 
 Three things to know when writing them:
 - Mock GitHub with `vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(…))`. A `Response` built outside the callback fails with "Cannot perform I/O on behalf of a different request".
@@ -982,7 +982,7 @@ If the app ever moves to another domain, `routes`, `APP_ORIGIN`, `EMAIL_FROM`, a
 - [x] Remove a site
 
 ### Phase 5: Connect and check
-- [ ] Routes
+- [x] Routes
 - [ ] Browser check
 - [ ] Hand-off
 

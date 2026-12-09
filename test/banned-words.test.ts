@@ -5,8 +5,14 @@ import systems from "../measure/hobbes/tools/systems.py?raw";
 import { bannedWords } from "../src/banned-words";
 import analysisWorkflow from "../src/analysis-workflow.ts?raw";
 import auth from "../src/auth.ts?raw";
+import email from "../src/email.ts?raw";
+import github from "../src/github.ts?raw";
+import html from "../src/html.ts?raw";
 import index from "../src/index.ts?raw";
+import landing from "../src/landing.ts?raw";
+import signIn from "../src/sign-in.ts?raw";
 import siteAgent from "../src/site-agent.ts?raw";
+import sites from "../src/sites.ts?raw";
 
 describe("bannedWords", () => {
   it.each([
@@ -59,7 +65,7 @@ describe("bannedWords", () => {
 
 // Add each new source of user-facing strings here.
 describe("text Hobbes shows today", () => {
-  it.each(Object.entries({ evaluation, systems, analysisWorkflow, auth, index, siteAgent }))("%s has no banned words", (_name, source) => {
+  it.each(Object.entries({ evaluation, systems, analysisWorkflow, auth, email, github, html, index, landing, signIn, siteAgent, sites }))("%s has no banned words", (_name, source) => {
     expect(source.length).toBeGreaterThan(0);
     expect(bannedWords(source)).toEqual([]);
   });

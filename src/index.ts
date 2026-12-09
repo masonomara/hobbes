@@ -1,5 +1,10 @@
 import { getAgentByName, routeAgentRequest } from "agents";
-import { checkOrigin, requireMember } from "./auth";
+import { checkOrigin, currentUser, requireMember, signOut } from "./auth";
+import { gitHubCallback, toGitHub } from "./github";
+import { redirect } from "./html";
+import { landing } from "./landing";
+import { codeScreen, sendCode, signInScreen, verifyCode } from "./sign-in";
+import { addSite, removeSite, sitesScreen } from "./sites";
 import { SESSION_EXPIRES_HEADER, SESSION_ID_HEADER } from "./site-agent";
 
 export { AnalysisWorkflow } from "./analysis-workflow";
@@ -37,6 +42,35 @@ async function route(request: Request, env: Env): Promise<Response> {
 
   const denied = checkOrigin(request, env);
   if (denied) return denied;
+
+  switch (`${request.method} ${new URL(request.url).pathname}`) {
+    case "GET /": {
+      const user = await currentUser(request, env);
+      return user ? sitesScreen(env, user) : landing();
+    }
+    case "GET /sign-in":
+      return signInScreen();
+    case "POST /sign-in":
+      return sendCode(request, env);
+    case "GET /sign-in/code":
+      return codeScreen(request, env);
+    case "POST /sign-in/code":
+      return verifyCode(request, env);
+    case "GET /sign-in/github":
+      return toGitHub(env);
+    case "GET /sign-in/github/callback":
+      return gitHubCallback(request, env);
+    case "POST /sign-out":
+      return signOut(request, env);
+    case "POST /sites": {
+      const user = await currentUser(request, env);
+      return user ? addSite(request, env, user) : redirect("/sign-in");
+    }
+    case "POST /sites/remove": {
+      const user = await currentUser(request, env);
+      return user ? removeSite(request, env, user) : redirect("/sign-in");
+    }
+  }
 
   const site = sitePattern.exec(request.url);
   if (site && request.method === "GET") {
