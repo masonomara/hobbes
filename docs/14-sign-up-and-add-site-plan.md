@@ -975,7 +975,7 @@ If the app ever moves to another domain, `routes`, `APP_ORIGIN`, `EMAIL_FROM`, a
 - [x] Landing page
 
 ### Phase 3: GitHub
-- [ ] GitHub sign-in
+- [x] GitHub sign-in
 
 ### Phase 4: Sites
 - [ ] Add, scan, and list sites
