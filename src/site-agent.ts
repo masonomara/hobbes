@@ -68,6 +68,12 @@ export class SiteAgent extends Agent<Env, SiteState> {
     });
   }
 
+  // The Workflow has already marked the run failed, and logs unexpected errors itself, so the
+  // SDK's default console.error would only repeat a failure we threw on purpose.
+  async onWorkflowError(workflowName: string, workflowId: string, error: string) {
+    console.info(`Workflow ${workflowName}/${workflowId} ended with: ${error}`);
+  }
+
   // Browsers watch; only the Worker and the Workflow change state.
   shouldConnectionBeReadonly() {
     return true;
