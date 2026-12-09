@@ -39,6 +39,7 @@ from seo import OG_REQUIRED, Page, head_ok
 from seo import cache_path as seo_cache
 
 import config
+from systems import SYSTEMS, system_for
 
 GOLDEN = {url: label for label, url in DEFAULT_URLS}
 STRATS = ("mobile", "desktop")
@@ -1107,8 +1108,10 @@ def catalog(raw):
 
 def as_json(sections):
     return {
+        "systems": SYSTEMS,
         "findings": [
             {"key": f["key"], "displayId": f"{d}-{i}", "domain": d,
+             "system": system_for(f["key"], d),
              **{k: f[k] for k in ("title", "what", "why", "source", "target",
                                   "measured", "golden", "site", "evidence")}}
             for d, _, _ in DOMAINS for i, f in enumerate(sections[d], 1)

@@ -17,6 +17,7 @@ sys.path.insert(0, str(TOOLS))
 import evaluation
 import psi
 import seo
+import systems
 
 PAGES = [("Home", "https://example.test/"), ("Product", "https://example.test/products/x")]
 TOML = "".join(f'[[golden_path]]\nlabel = "{label}"\nurl = "{url}"\n\n' for label, url in PAGES)
@@ -152,6 +153,27 @@ class Keys(Base):
             for label, url in pages:
                 seo.cache_path(self.raw, url).write_text(json.dumps({"html": f"<p>{label}</p>"}))
             self.assertEqual(evaluation.load_seo(self.raw), {"One": "<p>One</p>", "Two": "<p>Two</p>"})
+
+
+class Systems(Base):
+    def test_system_for_lookups_and_catch_alls(self):
+        self.assertEqual(systems.system_for("a11y/lighthouse/image-alt", "A11Y"), "Images")
+        self.assertEqual(systems.system_for("seo/image-alt", "SEO"), "Images")
+        self.assertEqual(systems.system_for("perf/lighthouse/x", "PERF"), "Performance")
+
+    def test_every_system_name_is_listed(self):
+        for name in list(systems.BY_KEY.values()) + list(systems.CATCH_ALL.values()):
+            self.assertIn(name, systems.SYSTEMS)
+
+    def test_as_json_names_a_system_for_each_finding(self):
+        build_raw(self.raw)
+        out = evaluation.as_json(evaluation.catalog(self.raw))
+        self.assertEqual(out["systems"], systems.SYSTEMS)
+        for f in out["findings"]:
+            self.assertIn(f["system"], systems.SYSTEMS)
+        by_key = {f["key"]: f["system"] for f in out["findings"]}
+        self.assertEqual(by_key["a11y/lighthouse/image-alt"], "Images")
+        self.assertEqual(by_key["sec/headers"], "Response headers")
 
 
 if __name__ == "__main__":
