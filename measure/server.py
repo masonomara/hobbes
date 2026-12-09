@@ -92,6 +92,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(obj).encode() + b"\n")
         self.wfile.flush()
 
+    def send_file(self, f):
+        self.event({"file": f.name, "text": f.read_text(errors="replace")})
+
     def do_GET(self):
         self.reply(200 if self.path == "/health" else 404)
 
@@ -131,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
             for line in proc.stdout:
                 ev = json.loads(line)
                 if "file" in ev:
-                    self.event({"file": ev["file"], "text": (run / "raw" / ev["file"]).read_text(errors="replace")})
+                    self.send_file(run / "raw" / ev["file"])
                     sent.add(ev["file"])
                 else:
                     failure = ev
@@ -140,7 +143,7 @@ class Handler(BaseHTTPRequestHandler):
             if proc.wait() == 0:
                 for f in sorted((run / "raw").iterdir()):
                     if f.name not in sent:
-                        self.event({"file": f.name, "text": f.read_text(errors="replace")})
+                        self.send_file(f)
                 self.event({"done": {"versions": json.loads(VERSIONS_FILE.read_text())}})
             else:
                 self.event(failure or {"error": "failed", "message": "Measurement failed"})
@@ -151,7 +154,6 @@ class Handler(BaseHTTPRequestHandler):
             proc.stdout.close()
             proc.wait()
             shutil.rmtree(run, ignore_errors=True)
-
 
     def watch_caller(self, proc, gone):
         """Stops the job when the caller hangs up, even while the job writes nothing. The

@@ -205,11 +205,12 @@ def pin_regexes(pages):
     chunks, chunk, size = [], [], 0
     for u in pages:
         e = re.escape(u)
-        if chunk and size + len(e.encode()) + 1 > PIN_REGEX_BYTES:
+        n = len(e.encode()) + 1   # +1 for the "|" separator
+        if chunk and size + n > PIN_REGEX_BYTES:
             chunks.append(chunk)
             chunk, size = [], 0
         chunk.append(e)
-        size += len(e.encode()) + 1
+        size += n
     chunks.append(chunk)
     return ["^(" + "|".join(c) + ")/?$" for c in chunks]
 

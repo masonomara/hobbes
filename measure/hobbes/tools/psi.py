@@ -130,6 +130,15 @@ def run_lab(mode, url, device, timeout):
     return subprocess.CompletedProcess(p.args, p.returncode, out, err)
 
 
+def read_lab(url, stdout):
+    """lab.mjs's output as (doc, page), with `_page` split off. Raises Challenged when a
+    challenge page stood in for the page."""
+    d = json.loads(stdout)
+    page = d.pop("_page")
+    challenge.check(url, page["status"], page["title"], page["html"])
+    return d, page
+
+
 def fetch(url, strategy, tries=2, timeout=150):
     """One local Lighthouse run, as a PSI-shaped doc, or None after `tries` failures.
     Raises Challenged when a challenge page stood in for the page: that run is never
@@ -139,9 +148,7 @@ def fetch(url, strategy, tries=2, timeout=150):
         try:
             r = run_lab("lighthouse", url, strategy, timeout)
             if r.returncode == 0:
-                d = json.loads(r.stdout)
-                page = d.pop("_page")
-                challenge.check(url, page["status"], page["title"], page["html"])
+                d, _ = read_lab(url, r.stdout)
                 if not d["lighthouseResult"].get("runtimeError"):
                     return d
                 last = d["lighthouseResult"]["runtimeError"].get("code")
@@ -388,18 +395,16 @@ def ranges(raw, urls, strategy):
     out = {}
     label_counts = Counter(label for label, _ in urls)
     for label, url in urls:
-        lhs = [json.loads(rf.read_text()).get("lighthouseResult", {})
-               for i in range(RUNS) for rf in [run_cache_path(raw, url, strategy, i)] if rf.exists()]
+        files = [run_cache_path(raw, url, strategy, i) for i in range(RUNS)]
+        lhs = [json.loads(f.read_text()).get("lighthouseResult", {}) for f in files if f.exists()]
         row = {}
         for name, read in readers:
             vals = [v for v in (read(lh) for lh in lhs) if isinstance(v, (int, float))]
             if vals:
                 row[name] = {"median": statistics.median_high(vals), "low": min(vals), "high": max(vals), "runs": len(vals)}
         if row:
-            if label_counts[label] > 1:
-                out[f"{label} ({url}) — {strategy}"] = row
-            else:
-                out[f"{label} — {strategy}"] = row
+            page = f"{label} ({url})" if label_counts[label] > 1 else label
+            out[f"{page} — {strategy}"] = row
     return out
 
 

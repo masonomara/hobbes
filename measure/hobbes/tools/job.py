@@ -42,9 +42,8 @@ def emit(path):
 def lab(run, device):
     raw = run / "raw"
     urls = config.golden_path()
-    for page in urls:
-        psi.capture(raw, [page], True, strategies=(device,), on_run=emit)
-        url = page[1]
+    for label, url in urls:
+        psi.capture(raw, [(label, url)], True, strategies=(device,), on_run=emit)
         runs = sum(psi.run_cache_path(raw, url, device, i).exists() for i in range(psi.RUNS))
         if runs < MIN_RUNS:
             raise Failed(f"{url}: {runs} of {psi.RUNS} Lighthouse runs succeeded")
@@ -52,13 +51,10 @@ def lab(run, device):
         r = psi.run_lab("axe", url, device, 150)
         if r.returncode != 0:
             raise Failed(f"{url}: the axe pass failed: {r.stderr.strip()[-300:]}")
-        d = json.loads(r.stdout)
-        page = d.pop("_page")
-        challenge.check(url, page["status"], page["title"], page["html"])
+        d, page = psi.read_lab(url, r.stdout)
         if page["status"] is None or page["status"] >= 400:
             raise Failed(f"{url}: the axe pass got HTTP {page['status']}")
-        name = psi.cache_path(raw, url, device).name.removesuffix(".psi.json")
-        (raw / f"{name}.axe.json").write_text(json.dumps(d))
+        (raw / f"{psi.slug(url)}-{device}.axe.json").write_text(json.dumps(d))
     (raw / f"ranges-{device}.json").write_text(json.dumps(psi.ranges(raw, urls, device)))
 
 
