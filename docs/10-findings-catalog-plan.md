@@ -404,7 +404,7 @@ Only one run is queued or running per site (`startAnalysis()`), and a run must b
 
 ### Phase 2: The `/findings` endpoint
 - [x] `job.py findings`, test first
-- [ ] `server.py` `POST /findings`, test first
+- [x] `server.py` `POST /findings`, test first
 - [ ] Smoke check 6a and 6b
 
 ### Phase 3: Findings lifecycle in the site agent

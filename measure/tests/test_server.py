@@ -21,7 +21,7 @@ FAKE_JOB = """
 import json, sys, time
 from pathlib import Path
 mode, run = sys.argv[1], Path(sys.argv[2])
-raw = run / "raw"; raw.mkdir()
+raw = run / "raw"; raw.mkdir(exist_ok=True)
 behavior = (run / "hobbes.toml").read_text()
 if "silent" in behavior:   # a child that outlives a plain kill of this process, then no output
     import subprocess
@@ -32,6 +32,11 @@ if "slow" in behavior:
     time.sleep(2)
 if "challenge" in behavior:
     print(json.dumps({"error": "challenge", "message": "blocked"}), flush=True); sys.exit(3)
+if mode == "findings":
+    if not (raw / "crawl.json").exists():
+        print(json.dumps({"error": "failed", "message": "crawl.json is missing"}), flush=True); sys.exit(1)
+    (run / "findings.json").write_text(json.dumps({"systems": [], "findings": [], "markdown": "# x"}))
+    sys.exit(0)
 (raw / "a.json").write_text('{"n": 1}')
 print(json.dumps({"file": "a.json"}), flush=True)
 (raw / "b.json").write_text('{"n": 2}')
@@ -82,6 +87,9 @@ class Validation(unittest.TestCase):
         self.assertEqual(tomllib.loads(toml)["cycle"]["sample_path"], "/products/")
 
 
+FINDINGS_BODY = {**{"pages": LAB_BODY["pages"]}, "files": {"crawl.json": "{}", "a-mobile.psi.json": "{}"}}
+
+
 class Http(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -106,6 +114,43 @@ class Http(unittest.TestCase):
         c.request("POST", path, body if raw else json.dumps(body), {"Content-Type": "application/json"})
         r = c.getresponse()
         return r.status, r.read().decode()
+
+    def test_findings_rejects_bad_file_names_and_values(self):
+        for name in ("../x.psi.json", "a/b.psi.json", "x.txt"):
+            body = {**FINDINGS_BODY, "files": {name: "{}", "crawl.json": "{}"}}
+            self.assertEqual(self.post("/findings", body)[0], 400, name)
+        body = {**FINDINGS_BODY, "files": {"crawl.json": {"a": 1}}}
+        self.assertEqual(self.post("/findings", body)[0], 400)
+        self.assertEqual(self.post("/findings", {**FINDINGS_BODY, "files": []})[0], 400)
+
+    def test_findings_rejects_a_body_over_the_cap(self):
+        s = socket.create_connection(("127.0.0.1", self.port))
+        s.sendall(b"POST /findings HTTP/1.1\r\nHost: x\r\n"
+                  + f"Content-Length: {server.MAX_FINDINGS_BODY + 1}\r\n\r\n".encode())
+        self.assertIn(b" 400 ", s.recv(100))
+        s.close()
+
+    def test_findings_without_crawl_json_is_422(self):
+        body = {**FINDINGS_BODY, "files": {"a-mobile.psi.json": "{}"}}
+        status, text = self.post("/findings", body)
+        self.assertEqual(status, 422)
+        self.assertEqual(json.loads(text), {"error": "failed", "message": "crawl.json is missing"})
+
+    def test_findings_replies_with_findings_json(self):
+        status, text = self.post("/findings", FINDINGS_BODY)
+        self.assertEqual(status, 200)
+        self.assertEqual(sorted(json.loads(text)), ["findings", "markdown", "systems"])
+
+    def test_findings_while_a_job_runs_is_409(self):
+        slow = {**LAB_BODY, "pages": [{"url": "https://example.test/", "label": "slow"}]}
+        first = threading.Thread(target=self.post, args=("/lab", slow))
+        first.start()
+        for _ in range(100):
+            if server.busy.locked():
+                break
+            time.sleep(0.05)
+        self.assertEqual(self.post("/findings", FINDINGS_BODY)[0], 409)
+        first.join()
 
     def test_health(self):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)

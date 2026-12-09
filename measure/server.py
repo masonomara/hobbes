@@ -5,14 +5,22 @@ server.py — the measurement container's HTTP contract. One job at a time.
   GET  /health   200
   POST /lab      {"device": "mobile"|"desktop", "pages": [{"url", "label"?}]}
   POST /site     {"pages": [...], "sample_path"?: "/products/"}
+  POST /findings {"pages": [...], "files": {"<name>": "<file text>"}}
 
-A job answers with NDJSON: {"file", "text"} for each file in raw/ (Lighthouse runs as they
+/findings takes the raw/ files a catalog reads (crawl.json, and <slug>-<device>.psi.json,
+.axe.json, .seo.json) and answers 200 with findings.json ({"systems", "findings",
+"markdown"}), 400 for a bad body, 409 while a job runs, or 422 with {"error", "message"}
+when the catalog can't be built (no crawl.json). It's one reply, not a stream. The body
+may be up to 64 MiB.
+
+/lab and /site answer with NDJSON: {"file", "text"} for each file in raw/ (Lighthouse runs as they
 land, the rest when the job ends), then {"done": {"versions"}} or {"error", "message"}.
 A stream that ends with neither means the container died.
 """
 
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -30,7 +38,9 @@ HERE = Path(__file__).resolve().parent
 JOB = HERE / "hobbes" / "tools" / "job.py"
 VERSIONS_FILE = HERE / "versions.json"
 MAX_BODY = 64 * 1024
+MAX_FINDINGS_BODY = 64 * 1024 * 1024
 MAX_PAGES = 10
+FILE_NAME = re.compile(r"[A-Za-z0-9_-]{1,120}\.(psi|axe|seo)\.json|crawl\.json")
 
 busy = threading.Lock()
 
@@ -77,13 +87,28 @@ def validate(path, body):
     return "\n".join(lines) + "\n", args
 
 
+def validate_files(body):
+    """The raw/ files of a /findings body, checked: flat names the tools read, text contents."""
+    files = body.get("files")
+    if not isinstance(files, dict) or not files:
+        raise ValueError("files must be an object of file names to text")
+    for name, text in files.items():
+        if not FILE_NAME.fullmatch(name):
+            raise ValueError(f"bad file name: {name[:60]}")
+        if not isinstance(text, str):
+            raise ValueError(f"{name} must be a string")
+    return files
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def reply(self, status, text=""):
+    def reply(self, status, text="", content_type=None):
         data = text.encode()
         self.send_response(status)
+        if content_type:
+            self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -99,18 +124,24 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200 if self.path == "/health" else 404)
 
     def do_POST(self):
-        if self.path not in ("/lab", "/site"):
+        if self.path not in ("/lab", "/site", "/findings"):
             return self.reply(404)
+        files = None
         try:
             length = int(self.headers.get("Content-Length", ""))
-            if not 0 < length <= MAX_BODY:
+            if not 0 < length <= (MAX_FINDINGS_BODY if self.path == "/findings" else MAX_BODY):
                 raise ValueError("body too large or missing")
-            toml, args = validate(self.path, json.loads(self.rfile.read(length)))
+            body = json.loads(self.rfile.read(length))
+            toml, args = validate(self.path, body)
+            if self.path == "/findings":
+                files = validate_files(body)
         except ValueError as e:   # json.JSONDecodeError is a ValueError
             return self.reply(400, str(e))
         if not busy.acquire(blocking=False):
             return self.reply(409, "A job is already running")
         try:
+            if files is not None:
+                return self.run_findings(toml, files)
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
             self.send_header("Connection", "close")
@@ -119,6 +150,29 @@ class Handler(BaseHTTPRequestHandler):
             self.run_job(self.path.lstrip("/"), args, toml)
         finally:
             busy.release()
+
+    def run_findings(self, toml, files):
+        run = Path(tempfile.mkdtemp(prefix="hobbes-"))
+        try:
+            (run / "hobbes.toml").write_text(toml)
+            (run / "raw").mkdir()
+            for name, text in files.items():
+                (run / "raw" / name).write_text(text)
+            env = {**os.environ, "HOBBES_TOML": str(run / "hobbes.toml")}
+            proc = subprocess.run([sys.executable, str(JOB), "findings", str(run)],
+                                  stdout=subprocess.PIPE, text=True, env=env)
+            out = run / "findings.json"
+            if proc.returncode == 0 and out.exists():
+                return self.reply(200, out.read_text(), "application/json")
+            lines = proc.stdout.strip().splitlines()
+            failure = {"error": "failed", "message": "Findings failed"}
+            try:
+                failure = json.loads(lines[-1])
+            except (IndexError, ValueError):
+                pass
+            self.reply(422, json.dumps(failure), "application/json")
+        finally:
+            shutil.rmtree(run, ignore_errors=True)
 
     def run_job(self, mode, args, toml):
         run = Path(tempfile.mkdtemp(prefix="hobbes-"))
