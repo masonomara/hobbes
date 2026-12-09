@@ -1,6 +1,6 @@
 # Sign up and add a site review
 
-Diff review of branch `phase-1-url-scan/sign-up-and-add-site` against `main`, checked against `14-sign-up-and-add-site-plan.md`. Written 2026-12-09, at commit `016d36c`. Nothing is fixed yet.
+Diff review of branch `phase-1-url-scan/sign-up-and-add-site` against `main`, checked against `14-sign-up-and-add-site-plan.md`. Written 2026-12-09, at commit `016d36c`. Fixed the same day, except items 8 and 12, which each need an answer from you.
 
 **Checks at review time**
 
@@ -56,12 +56,15 @@ Every task in the plan's checklist is ticked, and the code for each one is there
 ### Changes outside the plan
 
 10. **`onWorkflowError` was added to the site agent.** `src/site-agent.ts:71-75`, commit `016d36c`. The plan doesn't mention it, and it has no test. It also logs too quietly in one case (from reading): if the Workflow's last step, which marks the run failed, throws, nothing else logs that error. It now shows only as `console.info`, where the SDK used to call `console.error`. The comment's claim that the run is already marked failed is wrong in that case.
-    - [ ] Files: `src/site-agent.ts`, `test/workflow.test.ts`. Check: an error from the `fail` step reaches `console.error`, and "Measurement is not available yet" doesn't.
+    - [x] Files: `src/site-agent.ts`, `test/workflow.test.ts`. Check: an error from the `fail` step reaches `console.error`, and "Measurement is not available yet" doesn't.
+    - *Fixed in `src/analysis-workflow.ts`, where the error happens: a failing `fail` step is logged with `console.error`. The comment on `onWorkflowError` now says what's true.*
 
 11. **A commit cites a doc that doesn't exist.** The message of `016d36c` names `docs/15-workflow-hung-research.md`. It isn't in `docs/` or on any branch, so the reason for item 10 is lost. This review takes number 15, the next unused one.
-    - [ ] Files: none, or a new research doc with the next number. Check: the reason for `onWorkflowError` is written down somewhere, or you decide it isn't needed.
+    - [x] Files: none, or a new research doc with the next number. Check: the reason for `onWorkflowError` is written down somewhere, or you decide it isn't needed.
+    - *The reason is in the comment above `onWorkflowError` in `src/site-agent.ts`: the SDK's default logs failures we threw on purpose as errors. I didn't recreate the missing research doc, because its contents aren't recorded anywhere.*
 
 12. **The branch also contains the whole *Banned-word check* feature.** `src/banned-words.ts`, most of `test/banned-words.test.ts`, `docs/12-banned-word-check-plan.md`, `docs/13-banned-word-check-review.md`, and its notes and two ticks in `docs/04-scope.md:16-25`. `main` doesn't have it yet, and this feature depends on it. It was reviewed in `13`, so I didn't review it again. A pull request from this branch to `main` would include both features unless that one merges first.
     - [ ] Files: none. Check: you decide whether to merge the banned-word branch first.
+    - ***Question:** merge the banned-word branch to `main` first, or let this branch's pull request carry both features?*
 
 ## My review

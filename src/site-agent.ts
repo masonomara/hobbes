@@ -68,8 +68,8 @@ export class SiteAgent extends Agent<Env, SiteState> {
     });
   }
 
-  // The Workflow has already marked the run failed, and logs unexpected errors itself, so the
-  // SDK's default console.error would only repeat a failure we threw on purpose.
+  // The Workflow logs every unexpected error itself, including a run it couldn't mark failed, so the
+  // SDK's default console.error would only repeat those, or report a failure we threw on purpose.
   async onWorkflowError(workflowName: string, workflowId: string, error: string) {
     console.info(`Workflow ${workflowName}/${workflowId} ended with: ${error}`);
   }

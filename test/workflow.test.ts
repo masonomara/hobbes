@@ -1,7 +1,7 @@
 import { introspectWorkflow, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { connect, mockMeasure, ownerOfNewSite, startRun } from "./helpers";
 
 const getSite = async (siteId: string, cookie: string) => {
@@ -60,6 +60,36 @@ describe("failure messages", () => {
 
     const site = await getSite(siteId, cookie);
     expect(site.run).toMatchObject({ status: "failed", error: "The analysis failed" });
+  });
+});
+
+describe("failure logs", () => {
+  const errorsFrom = async (opts: { failStepBreaks: boolean }) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await using introspector = await introspectWorkflow(env.ANALYSIS_WORKFLOW);
+      if (opts.failStepBreaks) {
+        await introspector.modifyAll(async (m) => {
+          await m.disableRetryDelays([{ name: "fail" }]);
+          await m.mockStepError({ name: "fail" }, new Error("D1 down"));
+        });
+      }
+      const { siteId, cookie } = await ownerOfNewSite();
+      await startRun(siteId, cookie);
+      const [instance] = await introspector.get();
+      await instance!.waitForStatus("errored");
+      return logged.mock.calls.map((args) => args.map(String).join(" ")).join("\n");
+    } finally {
+      logged.mockRestore();
+    }
+  };
+
+  it("logs an error when the run can't be marked failed", async () => {
+    expect(await errorsFrom({ failStepBreaks: true })).toContain("D1 down");
+  });
+
+  it("doesn't log a failure thrown on purpose as an error", async () => {
+    expect(await errorsFrom({ failStepBreaks: false })).not.toContain("Measurement is not available yet");
   });
 });
 
