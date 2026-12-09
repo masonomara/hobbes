@@ -43,7 +43,14 @@ async function route(request: Request, env: Env): Promise<Response> {
   const denied = checkOrigin(request, env);
   if (denied) return denied;
 
-  switch (`${request.method} ${new URL(request.url).pathname}`) {
+  const { pathname } = new URL(request.url);
+  // Every screen's form posts this type, and formData() throws on a body it can't read.
+  const type = request.headers.get("Content-Type")?.split(";")[0]!.trim().toLowerCase();
+  if (request.method === "POST" && !pathname.startsWith("/api/") && type !== "application/x-www-form-urlencoded") {
+    return new Response("Bad request", { status: 400 });
+  }
+
+  switch (`${request.method} ${pathname}`) {
     case "GET /": {
       const user = await currentUser(request, env);
       return user ? sitesScreen(env, user) : landing();

@@ -34,7 +34,8 @@ Diff review of branch `phase-1-url-scan/sign-up-and-add-site` against `main`, ch
     - *Fixed.*
 
 6. **A form post with the wrong content type crashes the request (minor).** `src/sign-in.ts:43`, `src/sign-in.ts:89`, `src/sites.ts:73`, `src/sites.ts:115`. `request.formData()` throws on anything that isn't a form, so a JSON `POST /sign-in` gives a server error instead of a `400` (confirmed). Browsers never send this from these forms, but scripts and bots will.
-    - [ ] Files: the two source files above, or `src/index.ts`, and `test/routes.test.ts`. Check: new test: a JSON `POST /sign-in` gets a `400`.
+    - [x] Files: the two source files above, or `src/index.ts`, and `test/routes.test.ts`. Check: new test: a JSON `POST /sign-in` gets a `400`.
+    - *Fixed in `src/index.ts`: a POST outside `/api/` that isn't a URL-encoded form gets a `400` before any handler runs.*
 
 7. **`HEAD /` returns `404` (minor).** `src/index.ts:46-52`. The routes match `GET` only, so uptime monitors and link checkers that send `HEAD` will report the landing page as missing (confirmed).
     - [ ] Files: `src/index.ts`, `test/routes.test.ts`. Check: new test: `HEAD /` and `HEAD /sign-in` return `200`.

@@ -57,4 +57,10 @@ describe("routes", () => {
     const res = await post("/sign-in", { email: "a@example.com" }, { Origin: "https://evil.example" });
     expect(res.status).toBe(403);
   });
+
+  it.each(["/sign-in", "/sign-in/code", "/sites", "/sites/remove"])("answers a POST %s that isn't a form with 400", async (path) => {
+    const headers = { Origin: env.APP_ORIGIN };
+    expect((await send(path, { method: "POST", body: "{}", headers: { ...headers, "Content-Type": "application/json" } })).status).toBe(400);
+    expect((await send(path, { method: "POST", body: "x", headers: { ...headers, "Content-Type": "multipart/form-data" } })).status).toBe(400);
+  });
 });
