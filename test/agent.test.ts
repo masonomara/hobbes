@@ -1,42 +1,9 @@
-import { introspectWorkflow, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import { MIGRATIONS, type SiteAgent } from "../src/site-agent";
-import { addMember, seedSite, seedUser } from "./seed";
-
-// Runs started in these tests are not the subject, so let them finish instead of failing at measure.
-async function mockMeasure() {
-  const introspector = await introspectWorkflow(env.ANALYSIS_WORKFLOW);
-  await introspector.modifyAll(async (m) => {
-    await m.mockStepResult({ name: "measure" }, {});
-  });
-  return introspector;
-}
-
-async function ownerOfNewSite() {
-  const siteId = await seedSite();
-  const user = await seedUser(`${siteId}@example.com`);
-  await addMember(siteId, user.userId, "owner");
-  return { siteId, cookie: user.cookie };
-}
-
-const post = (siteId: string, cookie: string) =>
-  exports.default.fetch(
-    new Request(`http://example.com/api/sites/${siteId}/analyses`, {
-      method: "POST",
-      headers: { Cookie: cookie, Origin: env.APP_ORIGIN },
-    }),
-  );
-
-async function connect(siteId: string, cookie: string) {
-  const res = await exports.default.fetch(
-    new Request(`http://example.com/agents/site-agent/${siteId}`, {
-      headers: { Upgrade: "websocket", Cookie: cookie, Origin: env.APP_ORIGIN },
-    }),
-  );
-  return res;
-}
+import { addMember, connect, mockMeasure, ownerOfNewSite, seedSite, seedUser, startRun } from "./helpers";
 
 describe("agent routing", () => {
   it("returns 404 for any other agent path", async () => {
@@ -61,21 +28,11 @@ describe("agent routing", () => {
     expect(res.status).not.toBe(403);
   });
 
-  it("returns 403 with a wrong Origin whatever the Upgrade header's casing", async () => {
+  it.each(["websocket", "WebSocket"])("returns 403 on the agent route with a wrong Origin (Upgrade: %s)", async (upgrade) => {
     const { siteId, cookie } = await ownerOfNewSite();
     const res = await exports.default.fetch(
       new Request(`http://example.com/agents/site-agent/${siteId}`, {
-        headers: { Upgrade: "WebSocket", Cookie: cookie, Origin: "https://evil.example" },
-      }),
-    );
-    expect(res.status).toBe(403);
-  });
-
-  it("returns 403 on the agent route with a wrong Origin", async () => {
-    const { siteId, cookie } = await ownerOfNewSite();
-    const res = await exports.default.fetch(
-      new Request(`http://example.com/agents/site-agent/${siteId}`, {
-        headers: { Upgrade: "websocket", Cookie: cookie, Origin: "https://evil.example" },
+        headers: { Upgrade: upgrade, Cookie: cookie, Origin: "https://evil.example" },
       }),
     );
     expect(res.status).toBe(403);
@@ -130,7 +87,7 @@ describe("analysis start", () => {
   it("returns 202 with a run ID for a member", async () => {
     await using _introspector = await mockMeasure();
     const { siteId, cookie } = await ownerOfNewSite();
-    const res = await post(siteId, cookie);
+    const res = await startRun(siteId, cookie);
     expect(res.status).toBe(202);
     expect(await res.json()).toMatchObject({ runId: expect.any(String) });
   });
@@ -144,7 +101,7 @@ describe("analysis start", () => {
         "INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at) VALUES ('active', 'manual', 'running', 'p/', 't')",
       );
     });
-    const res = await post(siteId, cookie);
+    const res = await startRun(siteId, cookie);
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ runId: "active" });
   });
@@ -166,7 +123,7 @@ describe("daily analysis cap", () => {
         );
       }
     });
-    const res = await post(siteId, cookie);
+    const res = await startRun(siteId, cookie);
     expect(res.status).toBe(429);
     // The oldest run in the window leaves it about an hour from now.
     const retryAfter = Number(res.headers.get("Retry-After"));
@@ -292,7 +249,7 @@ describe("expired sessions", () => {
     ws.accept();
 
     await new Promise((r) => setTimeout(r, 1_600));
-    expect((await post(siteId, owner.cookie)).status).toBe(202);
+    expect((await startRun(siteId, owner.cookie)).status).toBe(202);
     expect(await closed).toBe(4001);
     expect(runs).toEqual([null]);
   });
