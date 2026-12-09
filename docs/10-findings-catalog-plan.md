@@ -380,7 +380,7 @@ Only one run is queued or running per site (`startAnalysis()`), and a run must b
 
 - [ ] `python3 -m unittest discover -s measure/tests` passes.
 - [ ] `bash measure/tests/smoke.sh` passes (needs Docker running).
-- [ ] `npm run typecheck` and `npm test` pass.
+- [x] `npm run typecheck` and `npm test` pass.
 
 ## Risks
 
@@ -408,7 +408,7 @@ Only one run is queued or running per site (`startAnalysis()`), and a run must b
 - [x] Smoke check 6a and 6b
 
 ### Phase 3: Findings lifecycle in the site agent
-- [ ] Migrations, types, and `recordFindings()`, tests first
+- [x] Migrations, types, and `recordFindings()`, tests first
 
 ### Phase 4: Check and hand off
 - [ ] All commands in Verification pass
