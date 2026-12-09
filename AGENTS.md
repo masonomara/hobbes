@@ -16,10 +16,12 @@ Run these from the repo root.
 - Test all: `npm test`
 - Python tests: `python3 -m unittest discover -s measure/tests`
 - Container smoke test (needs Docker): `bash measure/tests/smoke.sh`
+- Dev server: `npm run dev` (localhost:8790). Open it in Chrome or Firefox, not Safari: Safari won't keep the `Secure` cookies on `http://localhost`.
 - Native build: none
 
 ## Layout
-- `src/`: Worker code: entry (`index.ts`), auth, the site agent, the analysis workflow
+- `src/`: Worker code: entry (`index.ts`), auth, the site agent, the analysis workflow, and the screens (`landing.ts`, `sign-in.ts`, `github.ts`, `sites.ts`, built with `html.ts`)
+- `public/`: static files served by the Worker (`style.css`)
 - `test/`: vitest tests for `src/`; D1 migrations are applied in setup
 - `migrations/`: D1 SQL migrations
 - `measure/`: measurement container (`server.py`, `lab.mjs`, `hobbes/tools/*.py`, `Dockerfile`); tests in `measure/tests/`

@@ -10,7 +10,7 @@ We are in exploration. Business rules, algorithms, integrations, pricing, and co
 
 ## Project Context (core)
 
-Hobbes is a new codebase. `reference-projects/` is reference only (decided). Hobbes will be both a GitHub App and a hosted dashboard at hobbes.com (decided). Hazel's toolchain is the canonical Hobbes v1 to port from (decided).
+Hobbes is a new codebase. `reference-projects/` is reference only (decided). Hobbes will be both a GitHub App and a hosted dashboard at hobbes.app (decided). Hazel's toolchain is the canonical Hobbes v1 to port from (decided).
 
 This repo has no code for the new product yet. It holds `PROTOCOL.md`, the `.claude/commands/` build workflow, and five reference projects in `reference-projects/` (code): three systems, two of them with deployed versions.
 
@@ -39,7 +39,7 @@ This repo has no code for the new product yet. It holds `PROTOCOL.md`, the `.cla
 
 ## Non-Goals (core)
 
-- **No deploy without a user action.** By default a fix ends as a PR. The user can choose to deploy it from the hobbes.com dashboard (decided). The reference code never deploys (code).
+- **No deploy without a user action.** By default a fix ends as a PR. The user can choose to deploy it from the hobbes.app dashboard (decided). The reference code never deploys (code).
 - **No LLM where a deterministic tool can do the job.** Measurement, findings, and the before/after review stay deterministic. LLMs handle only judgment (research, the plan, the fix, the diff review) and the UX Swarm persona agents (decided; the reference measure and review stages already use no LLM (code)).
 - **A cycle doesn't compute a before/after.** Only the post-deploy review does (decided; code: `cli.py` docstring, workflows).
 - **Findings don't propose fixes or priorities.** That's the plan stage's job (decided; code: the `02-evaluation.md` header).
@@ -104,7 +104,7 @@ The reference projects' roles (code):
 
 ## User Flows (core)
 
-The reference flows come first, each with what to keep and what to improve. The hobbes.com flows follow; `/scope` settles them.
+The reference flows come first, each with what to keep and what to improve. The hobbes.app flows follow; `/scope` settles them.
 
 **Operator stands Hobbes up on a client repo**
 1. Copy `hobbes/` and `CLAUDE.md` in, then scrub the previous client's `cycle/`, `.psi-key`, and changelog entries (inferred: `guides/PORT.md`).
@@ -167,7 +167,7 @@ Failure: an invalid signature returns `400`. A session with no customer or no to
 - *Keep*: hosted Stripe Checkout, a balance changed only by the verified webhook.
 - *Improve*: billing attaches to the site, not the user; the webhook records each event ID so a retry can't credit twice; research decides between subscriptions, metered usage, and packs.
 
-**hobbes.com flows (proposed)**
+**hobbes.app flows (proposed)**
 1. **Add a site.** The user signs up and enters a URL. Hobbes runs a first deterministic analysis right away, with no repo access, and shows the scorecard. Value comes before setup.
 2. **Connect the repo.** The owner installs the Hobbes GitHub App and picks the repo. Hobbes detects the platform and commands and drafts the site's goal from the repo and live site, with no questions asked. The owner can edit it later.
 3. **Prove site control.** Hobbes uses a step the platform already asks of the owner, so proof adds nothing extra: on Shopify, the crawler signature; on Vercel, Netlify, and Cloudflare, the GitHub App install plus the host's production deploy serving the site's URL; a DNS TXT record as the fallback (decided, `02-research.md` Q4). The `<Hobbes />` script isn't the proof. Hobbes opens its install PR only when the owner asks (decided, `03-research.md` D6).
@@ -181,7 +181,7 @@ Failure: an invalid signature returns `400`. A session with no customer or no to
 
 ## Screens (core)
 
-These screens come from the reference projects, followed by proposed hobbes.com screens. `/scope` settles them.
+These screens come from the reference projects, followed by proposed hobbes.app screens. `/scope` settles them.
 
 **Hobbes v1** has no UI. Its surfaces are the cycle markdown files, the PR, the PR comment, and `cli.py status` (code).
 
@@ -199,7 +199,7 @@ These screens come from the reference projects, followed by proposed hobbes.com 
 
 *Keep*: few routes, live progress, step replay, recent jobs and the balance always in view. *Improve*: scope every screen to a site, and put Hobbes's output in the places developers already work: the PR, a PR comment, email.
 
-**hobbes.com screens (proposed)**
+**hobbes.app screens (proposed)**
 - **Sites**: every site the user belongs to, with its score, for agencies and freelancers.
 - **Site overview**: the scorecard, its trend, environments, and the next recommended fix.
 - **Findings**: grouped by system, each with its check, evidence, and affected pages.
@@ -227,7 +227,7 @@ These screens come from the reference projects, followed by proposed hobbes.com 
 
 *Keep*: atomic conditional updates for anything metered, refunds on failure, row-level security. *Improve*: one transaction plus a queue for job creation, an idempotency key on every job-creating call and webhook, and an audit record of who started each fix and deploy.
 
-**hobbes.com mutations (proposed)**
+**hobbes.app mutations (proposed)**
 - Create a site; record the GitHub App installation and repo.
 - Draft the site's context; edit it.
 - Create an analysis run; write its raw captures, scorecard, and findings.
@@ -249,7 +249,7 @@ These checks prove the reference systems work. The new codebase must match them 
 - [ ] `swarm https://example.com <task> --users 5` prints a completion rate, a per-persona breakdown, and friction points, and appends the result to `.swarm/results.json`.
 - [ ] On the web app, submitting a run lowers `users.balance_cents`, creates a `queued` row in `jobs`, and `/runs/[id]` updates live to `complete` with results. With a zero balance, the API returns `402`.
 
-**hobbes.com checks (proposed; `/scope` settles them)**
+**hobbes.app checks (proposed; `/scope` settles them)**
 - [ ] A new user enters a URL and sees a scorecard with findings, with no repo connected.
 - [ ] After the GitHub App install, a requested fix opens one PR whose platform checks pass, and the dashboard shows the preview's before/after.
 - [ ] Deploying from the dashboard updates production, and the post-deploy review appears on the PR and in the dashboard.
@@ -315,7 +315,7 @@ Research will recommend the new codebase's stack. The reference projects use:
 
 *Keep*: stdlib-only measurement tools that run anywhere; docs and files as state; row-level security; live progress pushed to the browser; the API separated from the workers; containerized workers.
 
-**hobbes.com stack (proposed; research confirms current products, limits, and pricing)**
+**hobbes.app stack (proposed; research confirms current products, limits, and pricing)**
 - **Cloudflare first**, which you prefer: Workers for the API and GitHub webhooks, Queues for jobs, Durable Objects for live progress and per-site state, R2 for raw captures and screenshots, and Containers or the Sandbox SDK for Lighthouse, the crawler, and agent runs.
 - **Known-good fallback**: the hosted UX Swarm stack (Next.js, FastAPI, Supabase, Railway), already proven in `ux-swarm-private`.
 - Port Hobbes v1's Python tools into a container unchanged first, then replace parts only where research shows a gain.
@@ -426,7 +426,7 @@ Each item gives my recommendation and what `/research-goal` must confirm with so
   - *Research*: which laws matter for target customers (ADA, the EU Accessibility Act, CCPA/CPRA, GDPR), which of their requirements a tool can check, and the liability of making compliance claims.
   - Blocks: the analysis scope, marketing copy.
 - [ ] **Dependency and security checks.**
-  - Security is a core part of what Hobbes checks, fixes, and recommends, on customer sites and on hobbes.com itself (decided).
+  - Security is a core part of what Hobbes checks, fixes, and recommends, on customer sites and on hobbes.app itself (decided).
   - *Proposed*, dependencies: checks specific to each platform (decided). For npm projects, read the lockfile and report known vulnerabilities (for example from the OSV database) and outdated, deprecated, or abandoned packages. For Shopify themes, which have no lockfile, run Shopify's theme checks and check vendored scripts and app embeds. Fixes are version bumps through the normal PR pipeline.
   - *Proposed*, security measures: deterministic checks beyond the six headers, such as TLS configuration, a Content Security Policy that works, cookie flags, mixed content, exposed files (`.env`, `.git/`, source maps), third-party scripts without integrity hashes, and secrets committed to the repo. Hobbes fixes what lives in the repo and recommends the rest (for example a WAF or host settings).
   - *Research*: services to learn from and model Hobbes after, starting with [npmscan.com](https://npmscan.com/), then tools like Socket, Snyk, Dependabot, Renovate, `npm audit`, OSV-Scanner, and site security scanners: what each checks, its data source and license, and its price. Also which ecosystems each target platform uses, and which security checks are legal to run against a site Hobbes is authorized to scan.
