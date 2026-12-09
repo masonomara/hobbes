@@ -51,10 +51,12 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
 
   switch (`${request.method} ${pathname}`) {
+    case "HEAD /":
     case "GET /": {
       const user = await currentUser(request, env);
       return user ? sitesScreen(env, user) : landing();
     }
+    case "HEAD /sign-in":
     case "GET /sign-in":
       return signInScreen();
     case "POST /sign-in":

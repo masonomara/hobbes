@@ -38,7 +38,8 @@ Diff review of branch `phase-1-url-scan/sign-up-and-add-site` against `main`, ch
     - *Fixed in `src/index.ts`: a POST outside `/api/` that isn't a URL-encoded form gets a `400` before any handler runs.*
 
 7. **`HEAD /` returns `404` (minor).** `src/index.ts:46-52`. The routes match `GET` only, so uptime monitors and link checkers that send `HEAD` will report the landing page as missing (confirmed).
-    - [ ] Files: `src/index.ts`, `test/routes.test.ts`. Check: new test: `HEAD /` and `HEAD /sign-in` return `200`.
+    - [x] Files: `src/index.ts`, `test/routes.test.ts`. Check: new test: `HEAD /` and `HEAD /sign-in` return `200`.
+    - *Fixed for `/` and `/sign-in`.*
 
 ### Missed tasks and gaps
 

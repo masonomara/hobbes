@@ -63,4 +63,10 @@ describe("routes", () => {
     expect((await send(path, { method: "POST", body: "{}", headers: { ...headers, "Content-Type": "application/json" } })).status).toBe(400);
     expect((await send(path, { method: "POST", body: "x", headers: { ...headers, "Content-Type": "multipart/form-data" } })).status).toBe(400);
   });
+
+  it.each(["/", "/sign-in"])("answers HEAD %s with 200 and no body", async (path) => {
+    const res = await send(path, { method: "HEAD" });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("");
+  });
 });
