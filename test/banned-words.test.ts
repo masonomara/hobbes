@@ -4,6 +4,7 @@ import evaluation from "../measure/hobbes/tools/evaluation.py?raw";
 import systems from "../measure/hobbes/tools/systems.py?raw";
 import { bannedWords } from "../src/banned-words";
 import analysisWorkflow from "../src/analysis-workflow.ts?raw";
+import auth from "../src/auth.ts?raw";
 import index from "../src/index.ts?raw";
 import siteAgent from "../src/site-agent.ts?raw";
 
@@ -58,7 +59,7 @@ describe("bannedWords", () => {
 
 // Add each new source of user-facing strings here.
 describe("text Hobbes shows today", () => {
-  it.each(Object.entries({ evaluation, systems, analysisWorkflow, index, siteAgent }))("%s has no banned words", (_name, source) => {
+  it.each(Object.entries({ evaluation, systems, analysisWorkflow, auth, index, siteAgent }))("%s has no banned words", (_name, source) => {
     expect(source.length).toBeGreaterThan(0);
     expect(bannedWords(source)).toEqual([]);
   });
