@@ -50,7 +50,8 @@ Every task in the plan's checklist is ticked, and the code for each one is there
     - *Ticked: the six tests and `npm run typecheck && npm test`. **Question:** did your browser check include signing in with GitHub? The Phase 5 box says the check was done, but nothing records the GitHub part. If it did, tick `:888` and this item.*
 
 9. **The Scans test doesn't check what the plan asks for, and it depends on timing.** `test/sites.test.ts:106-121`. The plan says adding a site "starts one `signup` run". The test only checks that some run exists, not its trigger or that there's just one. It also expects "Scanning" at line 113 while the mocked scan is running. If that scan finishes first, the row says "Scan failed" and the test fails. It passed 6 times out of 6 here, so this is a risk, not a failure I saw.
-    - [ ] Files: `test/sites.test.ts`. Check: the test reads `analysis_runs` and finds one row with the trigger `signup`, and the "Scanning" check can't race the scan.
+    - [x] Files: `test/sites.test.ts`. Check: the test reads `analysis_runs` and finds one row with the trigger `signup`, and the "Scanning" check can't race the scan.
+    - *Fixed. Passed 6 times out of 6, and the mocked scan has finished before any check of the row.*
 
 ### Changes outside the plan
 

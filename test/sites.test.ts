@@ -121,8 +121,14 @@ describe("scans", () => {
     await add(user, "scanned.com");
     const site = (await sitesOf(user.id))[0]!;
     const agent = await getAgentByName(env.SITE_AGENT, site.id);
-    expect(await agent.currentRun()).toMatchObject({ status: expect.stringMatching(/queued|running|complete/) });
+    const runs = await runInDurableObject(agent, (_agent, ctx) =>
+      ctx.storage.sql.exec("SELECT trigger FROM analysis_runs").toArray(),
+    );
+    expect(runs).toEqual([{ trigger: "signup" }]);
 
+    // Let the scan finish, then clear its time, so it can't change the row between these checks.
+    await vi.waitFor(async () => expect((await agent.currentRun())?.status).toBe("complete"));
+    await env.DB.prepare("UPDATE sites SET latest_run_at = NULL WHERE id = ?").bind(site.id).run();
     expect(await (await sitesScreen(env, user)).text()).toContain("Scanning");
     await env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(new Date().toISOString(), site.id).run();
     expect(await (await sitesScreen(env, user)).text()).toContain("Scan failed");
