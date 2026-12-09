@@ -47,6 +47,7 @@ Every task in the plan's checklist is ticked, and the code for each one is there
 
 8. **Eight boxes under Verification are still unticked.** `docs/14-sign-up-and-add-site-plan.md:864-869` (HTML, Sessions, Email, Codes, GitHub, Landing) and `:887-888` (the two commands). The tests for the first six exist and pass, and so does `npm run typecheck && npm test`. The browser check is ticked at `:986` but not at `:888`. The Success State box at `:858` is right to stay open, because it needs the next two features.
     - [ ] Files: `docs/14-sign-up-and-add-site-plan.md`. Check: each box that's done is ticked. Tick `:888` only if the browser check, including GitHub, was done.
+    - *Ticked: the six tests and `npm run typecheck && npm test`. **Question:** did your browser check include signing in with GitHub? The Phase 5 box says the check was done, but nothing records the GitHub part. If it did, tick `:888` and this item.*
 
 9. **The Scans test doesn't check what the plan asks for, and it depends on timing.** `test/sites.test.ts:106-121`. The plan says adding a site "starts one `signup` run". The test only checks that some run exists, not its trigger or that there's just one. It also expects "Scanning" at line 113 while the mocked scan is running. If that scan finishes first, the row says "Scan failed" and the test fails. It passed 6 times out of 6 here, so this is a risk, not a failure I saw.
     - [ ] Files: `test/sites.test.ts`. Check: the test reads `analysis_runs` and finds one row with the trigger `signup`, and the "Scanning" check can't race the scan.

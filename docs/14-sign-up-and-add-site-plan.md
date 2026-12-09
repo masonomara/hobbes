@@ -861,12 +861,12 @@ From Business Rules: **every limit is enforced server-side**, and the banned-wor
 
 ### Tests
 
-- [ ] **HTML**: values are escaped, nested `html` isn't, and a page carries the Content Security Policy.
-- [ ] **Sessions**: a malformed token gets `401`; a new session works; signing out ends it, closes only that session's socket with `4001`, and clears the cookie.
-- [ ] **Email**: text with a banned word throws and sends nothing.
-- [ ] **Codes**: a new email creates one user, and the same email in other capitals finds that user. Two parallel correct submits make one session. Of 8 parallel wrong guesses, 5 are checked, and then the right code fails. A code fails from another browser and after 10 minutes. The 11th code in a day and the 11th request a minute from one IP get `429`. A failed send leaves no row.
-- [ ] **GitHub**: links to an existing email account; finds the user by ID after their GitHub email changes; refuses an unverified email, a wrong `state` (before calling GitHub), and a refused code.
-- [ ] **Landing**: signed out, `/` offers sign-in and says the first scan is free; signed in, `/` shows Sites.
+- [x] **HTML**: values are escaped, nested `html` isn't, and a page carries the Content Security Policy.
+- [x] **Sessions**: a malformed token gets `401`; a new session works; signing out ends it, closes only that session's socket with `4001`, and clears the cookie.
+- [x] **Email**: text with a banned word throws and sends nothing.
+- [x] **Codes**: a new email creates one user, and the same email in other capitals finds that user. Two parallel correct submits make one session. Of 8 parallel wrong guesses, 5 are checked, and then the right code fails. A code fails from another browser and after 10 minutes. The 11th code in a day and the 11th request a minute from one IP get `429`. A failed send leaves no row.
+- [x] **GitHub**: links to an existing email account; finds the user by ID after their GitHub email changes; refuses an unverified email, a wrong `state` (before calling GitHub), and a refused code.
+- [x] **Landing**: signed out, `/` offers sign-in and says the first scan is free; signed in, `/` shows Sites.
 - [x] **Sites**: two submits of one URL at once make one site and one Owner membership; another user's sites never show; the accepted and rejected URL lists pass.
 - [x] **Scans**: adding a site starts one `signup` run; the row shows "Scanning", then "Scan failed" or the score.
 - [x] **Score**: four 100s make 100; 99 performance and the rest 100 makes 99; the example in The score makes 73.
@@ -884,7 +884,7 @@ Three things to know when writing them:
 
 > **Use Chrome or Firefox for local work, never Safari.** Safari drops `Secure` cookies on `http://localhost`, so sign-in looks broken: the code is accepted and you land back on the signed-out page. The deployed site is HTTPS and works in Safari.
 
-- [ ] `npm run typecheck && npm test`
+- [x] `npm run typecheck && npm test`
 - [ ] `npm run db:migrate:local`, then `npm run dev`, then sign up in Chrome or Firefox at `http://localhost:8790` with the code printed in the terminal.
 
 ## Risks
