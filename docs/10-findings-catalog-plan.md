@@ -403,7 +403,7 @@ Only one run is queued or running per site (`startAnalysis()`), and a run must b
 - [x] `axe_findings`, test first
 
 ### Phase 2: The `/findings` endpoint
-- [ ] `job.py findings`, test first
+- [x] `job.py findings`, test first
 - [ ] `server.py` `POST /findings`, test first
 - [ ] Smoke check 6a and 6b
 

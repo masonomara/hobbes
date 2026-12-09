@@ -68,5 +68,24 @@ class Site(unittest.TestCase):
             crawl.assert_not_called()
 
 
+class Findings(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.run_dir = Path(self.tmp.name)
+        (self.run_dir / "raw").mkdir()
+
+    def test_without_crawl_json_the_job_fails(self):
+        with self.assertRaises(job.Failed):
+            job.findings(self.run_dir)
+
+    def test_it_writes_the_catalog_and_the_markdown(self):
+        (self.run_dir / "raw" / "crawl.json").write_text(json.dumps({"tables": {}}))
+        job.findings(self.run_dir)
+        out = json.loads((self.run_dir / "findings.json").read_text())
+        self.assertEqual(sorted(out), ["findings", "markdown", "systems"])
+        self.assertIsInstance(out["markdown"], str)
+
+
 if __name__ == "__main__":
     unittest.main()
