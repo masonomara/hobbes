@@ -64,6 +64,11 @@ describe("siteOrigin", () => {
     "x.com:8443",
     "a.internal",
     "a.local.",
+    "localhost..",
+    "a.local..",
+    "metadata.google.internal..",
+    "foo.localdomain",
+    "x.private",
     "http://1.2.3.4.",
   ])("rejects %j", (input) => {
     expect(siteOrigin(input)).toBeNull();

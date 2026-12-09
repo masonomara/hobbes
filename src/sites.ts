@@ -19,7 +19,7 @@ const MAX_SITES = 10;
 const ADDS_PER_DAY = 20;
 const DAY_MS = 86_400_000;
 
-const PRIVATE_SUFFIX = /\.(localhost|local|internal|intranet|lan|home|corp|test|invalid|example|onion|arpa)$/;
+const PRIVATE_SUFFIX = /\.(localhost|local|localdomain|internal|intranet|private|lan|home|corp|test|invalid|example|onion|arpa)$/;
 
 /** The site's origin, or null if the text isn't a public website's address. */
 export function siteOrigin(input: string): string | null {
@@ -27,7 +27,7 @@ export function siteOrigin(input: string): string | null {
   const withScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`;
   if (!URL.canParse(withScheme)) return null;
   const url = new URL(withScheme);
-  const host = url.hostname.replace(/\.$/, "");
+  const host = url.hostname.replace(/\.+$/, "");
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   if (url.port || url.username || url.password) return null;
   // The parser turns every spelling of an IPv4 address (0x7f.1, 2130706433) into dotted form.
