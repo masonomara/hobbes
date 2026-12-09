@@ -3,6 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import { currentUser, hashToken, signOut, startSession } from "../src/auth";
+import { SiteAgent } from "../src/site-agent";
 import { addMember, connect, seedSite, seedUser } from "./helpers";
 
 const get = (path: string, cookie?: string) =>
@@ -167,5 +168,26 @@ describe("sessions", () => {
     const token = leaving.cookie.split("=")[1]!;
     const row = await env.DB.prepare("SELECT id FROM sessions WHERE id = ?").bind(await hashToken(token)).first();
     expect(row).toBeNull();
+  });
+
+  it("signOut still redirects, clears the cookie, and closes the other sites' sockets when one agent fails", async () => {
+    const [broken, working] = [await seedSite(), await seedSite()];
+    const user = await seedUser("one-agent-down@example.com");
+    await addMember(broken, user.userId, "member");
+    await addMember(working, user.userId, "member");
+    const ws = (await connect(working, user.cookie)).webSocket!;
+    const closed = new Promise<number>((resolve) => ws.addEventListener("close", (e) => resolve(e.code)));
+    ws.accept();
+
+    const closeSession = SiteAgent.prototype.closeSession;
+    const failing = vi.spyOn(SiteAgent.prototype, "closeSession").mockImplementation(function (this: SiteAgent, id) {
+      if (this.name === broken) throw new Error("agent down");
+      closeSession.call(this, id);
+    });
+    const res = await signOut(new Request("http://example.com/sign-out", { method: "POST", headers: { Cookie: user.cookie } }), env);
+    failing.mockRestore();
+    expect(res.status).toBe(303);
+    expect(res.headers.get("Set-Cookie")).toContain("Max-Age=0");
+    expect(await closed).toBe(4001);
   });
 });

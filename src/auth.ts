@@ -66,8 +66,15 @@ export async function signOut(request: Request, env: Env): Promise<Response> {
       ).bind(sessionId),
       env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(sessionId),
     ]);
+    // The session is already gone, so a site agent that fails must not keep the cookie from clearing.
     await Promise.all(
-      sites!.results.map(async ({ siteId }) => (await getAgentByName(env.SITE_AGENT, siteId)).closeSession(sessionId)),
+      sites!.results.map(async ({ siteId }) => {
+        try {
+          await (await getAgentByName(env.SITE_AGENT, siteId)).closeSession(sessionId);
+        } catch (error) {
+          console.error(`Sockets of a signed-out session may still be open on site ${siteId}:`, error);
+        }
+      }),
     );
   }
   return redirect("/", cookie(SESSION_COOKIE, "", 0));
