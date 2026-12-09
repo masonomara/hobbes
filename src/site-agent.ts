@@ -4,6 +4,14 @@ type RunStatus = "queued" | "running" | "complete" | "failed";
 type Run = { id: string; status: RunStatus; startedAt: string; finishedAt: string | null; error: string | null };
 export type SiteState = { run: Run | null };
 
+export type Domain = "A11Y" | "SEO" | "PERF" | "SEC" | "BP";
+export type Finding = {
+  key: string; displayId: string; domain: Domain; system: string;
+  title: string; what: string; why: string; source: string; target: string;
+  measured: string; golden: string; site: string; evidence: string[];
+};
+export type Catalog = { systems: string[]; findings: Finding[]; markdown: string };
+
 type RunRow = {
   id: string;
   status: RunStatus;
@@ -22,6 +30,17 @@ export const MIGRATIONS = [
      error TEXT,
      started_at TEXT NOT NULL,
      finished_at TEXT
+   )`,
+  // An open row with a resolved_run_id came back after a fix: a regression.
+  `CREATE TABLE findings (
+     key TEXT PRIMARY KEY,
+     status TEXT NOT NULL CHECK (status IN ('open', 'resolved')),
+     domain TEXT NOT NULL,
+     system TEXT NOT NULL,
+     title TEXT NOT NULL,
+     first_seen_run_id TEXT NOT NULL,
+     last_seen_run_id TEXT NOT NULL,
+     resolved_run_id TEXT
    )`,
 ];
 
@@ -139,6 +158,36 @@ export class SiteAgent extends Agent<Env, SiteState> {
     });
     // Repeated on a step retry, so a failed D1 write is retried until it lands.
     if (status === "failed") await this.recordLatestRun(current.finished_at!);
+  }
+
+  // Called only from a durable Workflow step, with a complete run's catalog. A repeat writes the
+  // same values again, so it's safe to repeat without a guard.
+  async recordFindings(runId: string, catalog: Catalog) {
+    const run = this.sql<{ status: RunStatus; raw_prefix: string }>`
+      SELECT status, raw_prefix FROM analysis_runs WHERE id = ${runId}`[0];
+    if (!run) throw new Error(`Unknown run ${runId}`);
+    if (run.status !== "running") throw new Error(`Run ${runId} is ${run.status}`);
+    const dir = run.raw_prefix.slice(0, -"raw/".length);
+    await this.env.FILES.put(`${dir}findings.json`, JSON.stringify({ systems: catalog.systems, findings: catalog.findings }));
+    await this.env.FILES.put(`${dir}02-evaluation.md`, catalog.markdown);
+    const sql = this.ctx.storage.sql;
+    this.ctx.storage.transactionSync(() => {
+      // New keys open. Keys seen again stay one row (dedupe), and resolved ones open again (reopen).
+      for (const f of catalog.findings) {
+        sql.exec(
+          `INSERT INTO findings (key, status, domain, system, title, first_seen_run_id, last_seen_run_id)
+           VALUES (?, 'open', ?, ?, ?, ?, ?)
+           ON CONFLICT (key) DO UPDATE SET status = 'open', domain = excluded.domain,
+             system = excluded.system, title = excluded.title, last_seen_run_id = excluded.last_seen_run_id`,
+          f.key, f.domain, f.system, f.title, runId, runId,
+        );
+      }
+      // Open findings this complete run didn't see are fixed.
+      sql.exec(
+        `UPDATE findings SET status = 'resolved', resolved_run_id = ? WHERE status = 'open' AND last_seen_run_id != ?`,
+        runId, runId,
+      );
+    });
   }
 
   private async recordLatestRun(finishedAt: string) {

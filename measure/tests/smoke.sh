@@ -105,9 +105,10 @@ step "5. site job"
 post site "{\"pages\":$PAGES,\"sample_path\":\"/products/\"}" site
 check site site
 
-step "6. parity: Hazel's unchanged evaluation.py reads the container's raw/"
+step "6a. parity: the port and Hazel's unchanged evaluation.py write the same markdown"
 cp -R "$MEASURE/hobbes/tools" "$T/tools"
 cp "$HAZEL_TOOLS/evaluation.py" "$T/tools/evaluation.py"
+cp -R "$MEASURE/hobbes/tools" "$T/port-tools"
 cat > "$T/hobbes.toml" <<TOML
 [[golden_path]]
 label = "Home"
@@ -118,11 +119,44 @@ url = "http://$HOST/products/a"
 [cycle]
 sample_path = "/products/"
 TOML
-HOBBES_TOML="$T/hobbes.toml" python3 -I "$T/tools/evaluation.py" --run-dir "$T" --out "$T/02-evaluation.md" >/dev/null
+# The port also reports axe-only rules, which Hazel's doesn't, so compare on raw/ without them.
+mkdir -p "$T/noaxe/raw"
+find "$T/raw" -type f ! -name '*.axe.json' -exec cp {} "$T/noaxe/raw/" \;
+HOBBES_TOML="$T/hobbes.toml" python3 -I "$T/tools/evaluation.py" --run-dir "$T/noaxe" --out "$T/hazel.md" >/dev/null
+HOBBES_TOML="$T/hobbes.toml" python3 -I "$T/port-tools/evaluation.py" --run-dir "$T/noaxe" --out "$T/port.md" >/dev/null
+diff <(grep -v '^Site:' "$T/hazel.md") <(grep -v '^Site:' "$T/port.md") \
+  || { echo "the port's markdown differs from Hazel's"; exit 1; }
 # Each section must hold a finding, not just a heading (docs/08 smoke check 6).
 for id in A11Y-1 SEO-1 PERF-1 SEC-1 BP-1; do
-  grep -q "$id" "$T/02-evaluation.md" || { echo "evaluation.py found no $id"; exit 1; }
+  grep -q "$id" "$T/port.md" || { echo "evaluation.py found no $id"; exit 1; }
 done
+
+step "6b. POST /findings with the run's median, axe, SEO, and crawl files"
+python3 -I - "$T" "$PAGES" > "$T/findings-body.json" <<'PY'
+import json, re, sys
+from pathlib import Path
+
+t, pages = Path(sys.argv[1]), json.loads(sys.argv[2])
+keep = lambda f: f.name == "crawl.json" or (
+    re.search(r"\.(axe|seo)\.json$", f.name) or
+    (f.name.endswith(".psi.json") and not re.search(r"-r\d+\.psi\.json$", f.name)))
+files = {f.name: f.read_text() for f in sorted((t / "raw").iterdir()) if keep(f)}
+print(json.dumps({"pages": pages, "files": files}))
+PY
+code="$(curl -s -o "$T/findings.json" -w '%{http_code}' -X POST localhost:8080/findings \
+  -H 'Content-Type: application/json' --data-binary "@$T/findings-body.json")"
+[ "$code" = 200 ] || { echo "/findings answered $code: $(head -c 300 "$T/findings.json")"; exit 1; }
+python3 -I - "$T/findings.json" <<'PY'
+import json, sys
+
+out = json.load(open(sys.argv[1]))
+fs = out["findings"]
+assert {f["domain"] for f in fs} == {"A11Y", "SEO", "PERF", "SEC", "BP"}, {f["domain"] for f in fs}
+keys = [f["key"] for f in fs]
+assert len(keys) == len(set(keys)), "duplicate keys"
+assert all(f["system"] in out["systems"] for f in fs), "a system is missing from systems"
+assert out["markdown"].strip(), "no markdown"
+PY
 
 step "7. the axe pass fails for a host that doesn't resolve"
 if docker exec "$NAME" node lab.mjs axe http://unresolvable.invalid/ mobile >/dev/null 2>&1; then

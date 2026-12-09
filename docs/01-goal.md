@@ -329,6 +329,7 @@ The bar is Linear's website and Apple Notes: a simple purpose, simple design, si
 - **DX**: one GitHub App install, and nothing added to the repo. Each PR is small, passes the repo's own checks, and explains itself in a few lines.
 - **AX**: each agent run has one job and reads its inputs from docs. Deterministic checks verify every agent output. The standing rules stay short.
 - **Architecture**: few moving parts, one infrastructure provider where possible, Hobbes-owned tools, and a port of what works before any rebuild.
+- **Screens**: no taglines, helper text, or secondary labels. If a screen needs them to make sense, fix the layout (decided 2026-12-09).
 - **Avoid**: required review steps, long onboarding forms, open-ended questions, and dashboards that show data without a next action.
 
 ## Business Rules (bonus)

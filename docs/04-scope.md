@@ -103,6 +103,7 @@ Delivers: a user picks a system, or accepts Hobbes's pick, and gets one PR that 
   - Size: L
   - First release: yes
 - [ ] **Fix pipeline**: claude-setup ported as private stages, each a fresh Agent SDK run on Sonnet 5.5: fixability gate → research → plan → build → per-finding re-check → diff review → Theme Check → PR → capped CI-retry commits. Complex findings become guidance cards; a never-touch list bars risky UI patterns. Every question has a default.
+  - *From `10-findings-catalog-plan.md` (decided 2026-12-09): the first task compiles every prompt an agent reads (`.claude/commands/`, Hazel's templates, and the findings text listed in `10`'s "The agent process" section) and rewrites each for the model that reads it, keeping its meaning, following that model's prompting guide. The rewrite is checked on Hazel's fixed findings.*
   - Depends on: Fix sandbox, Findings catalog, Platform detection and context draft
   - Size: L
   - First release: yes

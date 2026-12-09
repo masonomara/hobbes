@@ -5,6 +5,8 @@ job.py — one measurement job inside the container, run by server.py.
   job.py lab  <run_dir> <device>   Lighthouse x5 per page, a full axe-core pass, and the
                                    per-metric ranges, for one device
   job.py site <run_dir>            the SEO page fetches and the SiteOne crawl
+  job.py findings <run_dir>        <run_dir>/findings.json from raw/: the catalog, its systems,
+                                   and Hazel's markdown. Needs crawl.json
 
 Reads the golden path from $HOBBES_TOML and writes into <run_dir>/raw/, the same files
 Hazel's cycle writes. stdout carries one JSON event per line: {"file": name} as each
@@ -23,6 +25,7 @@ sys.path.insert(0, str(TOOLS))
 import challenge
 import config
 import crawl
+import evaluation
 import psi
 import seo
 
@@ -68,11 +71,25 @@ def site(run):
     crawl.capture(raw, True, False)
 
 
+def findings(run):
+    raw = run / "raw"
+    if not (raw / "crawl.json").exists():
+        raise Failed("crawl.json is missing")
+    sections = evaluation.catalog(raw)
+    (run / "findings.json").write_text(json.dumps(
+        {**evaluation.as_json(sections), "markdown": evaluation.render(sections, config.today())}))
+
+
 def main():
     mode, run = sys.argv[1], Path(sys.argv[2])
     (run / "raw").mkdir(parents=True, exist_ok=True)
     try:
-        lab(run, sys.argv[3]) if mode == "lab" else site(run)
+        if mode == "lab":
+            lab(run, sys.argv[3])
+        elif mode == "findings":
+            findings(run)
+        else:
+            site(run)
     except challenge.Challenged as e:
         print(json.dumps({"error": "challenge", "message": str(e)}), flush=True)
         sys.exit(3)
