@@ -123,6 +123,10 @@ class Http(unittest.TestCase):
         self.assertEqual(self.post("/findings", body)[0], 400)
         self.assertEqual(self.post("/findings", {**FINDINGS_BODY, "files": []})[0], 400)
 
+    def test_findings_rejects_a_lone_surrogate_in_a_file(self):
+        body = {**FINDINGS_BODY, "files": {"crawl.json": '{"a": "\ud800"}'}}
+        self.assertEqual(self.post("/findings", body)[0], 400)
+
     def test_findings_accepts_a_non_ascii_slug(self):
         body = {**FINDINGS_BODY, "files": {"crawl.json": "{}", "https___ex_com_café-mobile.psi.json": "{}"}}
         self.assertEqual(self.post("/findings", body)[0], 200)

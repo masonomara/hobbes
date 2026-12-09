@@ -98,6 +98,10 @@ def validate_files(body):
             raise ValueError(f"bad file name: {name[:60]}")
         if not isinstance(text, str):
             raise ValueError(f"{name} must be a string")
+        try:
+            text.encode()
+        except UnicodeEncodeError:
+            raise ValueError(f"{name} has a lone surrogate") from None
     return files
 
 

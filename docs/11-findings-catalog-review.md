@@ -19,7 +19,7 @@ Diff review of branch `phase-1-url-scan/findings-catalog` against `main`, checke
 
 2. **A lone surrogate in a file value gets no reply.** `measure/server.py:160`. `validate_files` checks that each value is a `str`, and `json.loads` turns `"\ud800"` into one. `write_text` then raises `UnicodeEncodeError` inside `run_findings`, after the `400` handling, so the handler raises and the connection closes with no status. `validate()` already rejects lone surrogates in pages through `toml_str` (`09` item 10). Files skip that check.
 
-    - [ ] Files: `measure/server.py`, `measure/tests/test_server.py`. Check: unit test: a file value with `\ud800` gets `400`.
+    - [x] Files: `measure/server.py`, `measure/tests/test_server.py`. Check: unit test: a file value with `\ud800` gets `400`.
 
 3. **Two golden pages with the same label lose one page's axe findings.** `measure/hobbes/tools/evaluation.py:199`. `load_axe` keys by `(label, strat)`, so the second page overwrites the first. Duplicate labels happen whenever labels are left out: `_page_label` labels `/products/a` and `/products/b` both `/products` (`measure/hobbes/tools/config.py:93-94`), and `09` item 7 made `ranges` handle that case. `load_psi` (line 189) and `load_seo` (line 208) have the same overwrite. Those two are Hazel's, but `load_seo` was edited in this feature. A dropped page also changes which findings appear, so a later run with distinct labels would open and resolve keys nobody fixed.
 
