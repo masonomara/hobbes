@@ -969,10 +969,10 @@ If the app ever moves to another domain, `routes`, `APP_ORIGIN`, `EMAIL_FROM`, a
 - [x] Sign out
 
 ### Phase 2: Email codes
-- [ ] Settings
-- [ ] Send email
-- [ ] Code sign-in
-- [ ] Landing page
+- [x] Settings
+- [x] Send email
+- [x] Code sign-in
+- [x] Landing page
 
 ### Phase 3: GitHub
 - [ ] GitHub sign-in

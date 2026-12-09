@@ -5,11 +5,30 @@
 	"compatibility_flags": [
 		"nodejs_compat"
 	],
+	"workers_dev": false,
+	"routes": [
+		{
+			"pattern": "hobbes.app",
+			"custom_domain": true
+		}
+	],
 	"assets": {
 		"directory": "./public"
 	},
+	"send_email": [
+		{
+			"name": "EMAIL"
+		}
+	],
+	"secrets": {
+		"required": [
+			"GITHUB_CLIENT_SECRET"
+		]
+	},
 	"vars": {
-		"APP_ORIGIN": "https://hobbes.mason-omara.workers.dev"
+		"APP_ORIGIN": "https://hobbes.app",
+		"EMAIL_FROM": "hello@hobbes.app",
+		"GITHUB_CLIENT_ID": "Iv23li5Dm0vNU2UaBno7"
 	},
 	"ratelimits": [
 		{
