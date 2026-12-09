@@ -1,11 +1,11 @@
 import { introspectWorkflow, runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
-import { connect, mockMeasure, ownerOfNewSite, startRun } from "./helpers";
+import { connect, get, mockMeasure, ownerOfNewSite, startRun } from "./helpers";
 
 const getSite = async (siteId: string, cookie: string) => {
-  const res = await exports.default.fetch(new Request(`http://example.com/api/sites/${siteId}`, { headers: { Cookie: cookie } }));
+  const res = await get(`/api/sites/${siteId}`, cookie);
   return (await res.json()) as { latestRunAt: string | null; run: { id: string; status: string; error: string | null } | null };
 };
 

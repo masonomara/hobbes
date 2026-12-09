@@ -4,7 +4,7 @@ import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import { hashToken } from "../src/auth";
 import { MIGRATIONS, type SiteAgent } from "../src/site-agent";
-import { addMember, connect, mockMeasure, ownerOfNewSite, seedSite, seedUser, startRun } from "./helpers";
+import { addMember, connect, get, mockMeasure, openSocket, ownerOfNewSite, seedSite, seedUser, startRun } from "./helpers";
 
 describe("agent routing", () => {
   it("returns 404 for any other agent path", async () => {
@@ -23,9 +23,7 @@ describe("agent routing", () => {
 
   it("lets a member's plain GET through without an Origin header", async () => {
     const { siteId, cookie } = await ownerOfNewSite();
-    const res = await exports.default.fetch(
-      new Request(`http://example.com/agents/site-agent/${siteId}`, { headers: { Cookie: cookie } }),
-    );
+    const res = await get(`/agents/site-agent/${siteId}`, cookie);
     expect(res.status).not.toBe(403);
   });
 
@@ -263,19 +261,10 @@ describe("closeSession", () => {
     const second = await seedUser(`second-${siteId}@example.com`);
     await addMember(siteId, first.userId, "member");
     await addMember(siteId, second.userId, "member");
-    const open = async (cookie: string) => {
-      const ws = (await connect(siteId, cookie)).webSocket!;
-      const state = { code: 0 };
-      ws.addEventListener("close", (e) => {
-        state.code = e.code;
-      });
-      ws.accept();
-      return state;
-    };
-    const firstSocket = await open(first.cookie);
-    const secondSocket = await open(second.cookie);
+    const firstSocket = await openSocket(siteId, first.cookie);
+    const secondSocket = await openSocket(siteId, second.cookie);
     const stub = await getAgentByName(env.SITE_AGENT, siteId);
-    await stub.closeSession(await hashToken(first.cookie.split("=")[1]!));
+    await stub.closeSession(await hashToken(first.token));
     await vi.waitFor(() => expect(firstSocket.code).toBe(4001));
     expect(secondSocket.code).toBe(0);
   });

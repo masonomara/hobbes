@@ -1,6 +1,6 @@
 import { cookie, hashToken, newToken, readToken, startSession } from "./auth";
 import { sendEmail } from "./email";
-import { type Html, html, page, redirect } from "./html";
+import { errorText, formField, type Html, html, page, redirect } from "./html";
 
 const CODE_COOKIE = "__Host-sign-in";
 const CODE_MS = 10 * 60_000;
@@ -14,7 +14,7 @@ const SEND_COST = 30;
 export function signInForm(opts: { email?: string; error?: string } = {}): Html {
   return html`<form method="post" action="/sign-in">
 <input type="email" name="email" value="${opts.email ?? ""}" aria-label="Email" placeholder="Email" autocomplete="email" maxlength="254" required autofocus>
-${opts.error ? html`<p role="alert">${opts.error}</p>` : ""}
+${errorText(opts.error)}
 <button>Continue</button>
 </form>
 <a class="button" href="/sign-in/github">Continue with GitHub</a>`;
@@ -30,7 +30,7 @@ function enterCode(email: string, error?: string): Response {
 <h1>Enter the code sent to ${email}</h1>
 <form method="post" action="/sign-in/code">
 <input name="code" aria-label="Code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required autofocus>
-${error ? html`<p role="alert">${error}</p>` : ""}
+${errorText(error)}
 <button>Continue</button>
 </form>
 <a href="/sign-in">Start over</a>
@@ -40,7 +40,7 @@ ${error ? html`<p role="alert">${error}</p>` : ""}
 }
 
 export async function sendCode(request: Request, env: Env): Promise<Response> {
-  const email = String((await request.formData()).get("email") ?? "").trim().toLowerCase();
+  const email = (await formField(request, "email")).trim().toLowerCase();
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return signInScreen({ email, error: "Enter a valid email.", status: 400 });
   }
@@ -77,16 +77,17 @@ export async function sendCode(request: Request, env: Env): Promise<Response> {
 
 export async function codeScreen(request: Request, env: Env): Promise<Response> {
   const token = readToken(request, CODE_COOKIE);
-  const row =
-    token &&
-    (await env.DB.prepare("SELECT email FROM sign_in_codes WHERE id = ?").bind(await hashToken(token)).first<{ email: string }>());
+  if (!token) return redirect("/sign-in");
+  const row = await env.DB.prepare("SELECT email FROM sign_in_codes WHERE id = ?")
+    .bind(await hashToken(token))
+    .first<{ email: string }>();
   return row ? enterCode(row.email) : redirect("/sign-in");
 }
 
 export async function verifyCode(request: Request, env: Env): Promise<Response> {
   const token = readToken(request, CODE_COOKIE);
   if (!token) return redirect("/sign-in");
-  const code = String((await request.formData()).get("code") ?? "").replace(/\s/g, "");
+  const code = (await formField(request, "code")).replace(/\s/g, "");
   const id = await hashToken(token);
   // Counting the attempt and checking the limit are one statement, so parallel guesses can't share one.
   const row = await env.DB.prepare(

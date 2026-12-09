@@ -2,9 +2,9 @@ import { Agent, type Connection, type ConnectionContext } from "agents";
 
 type RunStatus = "queued" | "running" | "complete" | "failed";
 type Run = { id: string; status: RunStatus; startedAt: string; finishedAt: string | null; error: string | null };
-export type SiteState = { run: Run | null };
+type SiteState = { run: Run | null };
 
-export type Domain = "A11Y" | "SEO" | "PERF" | "SEC" | "BP";
+type Domain = "A11Y" | "SEO" | "PERF" | "SEC" | "BP";
 export type Finding = {
   key: string; displayId: string; domain: Domain; system: string;
   title: string; what: string; why: string; source: string; target: string;

@@ -1,5 +1,6 @@
 import { introspectWorkflow } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
+import { vi } from "vitest";
 import { hashToken, newToken, type Role } from "../src/auth";
 
 const now = () => new Date().toISOString();
@@ -38,6 +39,9 @@ export async function ownerOfNewSite() {
   return { siteId, cookie: user.cookie };
 }
 
+export const get = (path: string, cookie?: string) =>
+  exports.default.fetch(new Request(`http://example.com${path}`, { headers: cookie ? { Cookie: cookie } : {} }));
+
 export const startRun = (siteId: string, cookie: string) =>
   exports.default.fetch(
     new Request(`http://example.com/api/sites/${siteId}/analyses`, {
@@ -52,6 +56,26 @@ export const connect = (siteId: string, cookie: string) =>
       headers: { Upgrade: "websocket", Cookie: cookie, Origin: env.APP_ORIGIN },
     }),
   );
+
+// An open socket. Its code stays 0 until the server closes it.
+export async function openSocket(siteId: string, cookie: string) {
+  const ws = (await connect(siteId, cookie)).webSocket!;
+  const socket = { code: 0 };
+  ws.addEventListener("close", (e) => {
+    socket.code = e.code;
+  });
+  ws.accept();
+  return socket;
+}
+
+/** The name=value pair of one cookie a response sets. */
+export const cookieOf = (res: Response, name: string) =>
+  res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`))!.split(";")[0]!;
+
+export const mockEmail = () => vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "1" });
+
+export const lastCode = (email: ReturnType<typeof mockEmail>) =>
+  /^(\d{6}) is your Hobbes code/.exec(email.mock.calls.at(-1)![0].subject)![1]!;
 
 // For runs that aren't the subject of a test: they finish instead of failing at measure.
 export async function mockMeasure() {

@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../src/auth";
 import { codeScreen, sendCode, verifyCode } from "../src/sign-in";
+import { cookieOf, lastCode, mockEmail } from "./helpers";
 
 let ipCount = 0;
 const form = (path: string, data: Record<string, string>, headers: Record<string, string> = {}) =>
@@ -11,18 +12,16 @@ const form = (path: string, data: Record<string, string>, headers: Record<string
     headers: { "CF-Connecting-IP": `10.0.0.${++ipCount}`, ...headers },
   });
 
-const cookieOf = (res: Response, name: string) => /* name=value */ res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`))!.split(";")[0]!;
-
 // Sends a code and returns the code, and the cookie that goes with it.
 async function signIn(email: string) {
-  const send = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "1" });
+  const mail = mockEmail();
   const res = await sendCode(form("/sign-in", { email }), env);
   expect(res.status).toBe(303);
-  const code = /^(\d{6}) is your Hobbes code/.exec(send.mock.calls.at(-1)![0].subject)![1]!;
-  return { code, cookie: cookieOf(res, "__Host-sign-in") };
+  return { code: lastCode(mail), cookie: cookieOf(res, "__Host-sign-in") };
 }
 
 const verify = (code: string, cookie: string) => verifyCode(form("/sign-in/code", { code }, { Cookie: cookie }), env);
+const setsSession = (res: Response) => res.headers.getSetCookie().some((c) => c.startsWith("__Host-session="));
 const userCount = async (email: string) =>
   (await env.DB.prepare("SELECT count(*) AS n FROM users WHERE email = ?").bind(email).first<{ n: number }>())!.n;
 
@@ -33,7 +32,7 @@ describe("codes", () => {
     const a = await signIn("Casey@Example.com");
     const first = await verify(a.code, a.cookie);
     expect(first.status).toBe(303);
-    expect(first.headers.getSetCookie().some((c) => c.startsWith("__Host-session="))).toBe(true);
+    expect(setsSession(first)).toBe(true);
     const b = await signIn("CASEY@example.com");
     await verify(b.code, b.cookie);
     expect(await userCount("casey@example.com")).toBe(1);
@@ -42,7 +41,7 @@ describe("codes", () => {
   it("makes one session from two parallel correct submits", async () => {
     const { code, cookie } = await signIn("parallel@example.com");
     const results = await Promise.all([verify(code, cookie), verify(code, cookie)]);
-    const sessions = results.filter((r) => r.headers.getSetCookie().some((c) => c.startsWith("__Host-session=")));
+    const sessions = results.filter(setsSession);
     expect(sessions).toHaveLength(1);
     const { n } = (await env.DB.prepare(
       "SELECT count(*) AS n FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.email = ?",
@@ -60,7 +59,7 @@ describe("codes", () => {
     expect(checked.filter(Boolean)).toHaveLength(5);
     const res = await verify(code, cookie);
     expect(res.status).toBe(400);
-    expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-session="))).toBe(false);
+    expect(setsSession(res)).toBe(false);
   });
 
   it("fails from another browser", async () => {
@@ -97,7 +96,7 @@ describe("codes", () => {
   });
 
   it("refuses the 11th request in a minute from one IP", async () => {
-    vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "1" });
+    mockEmail();
     const statuses: number[] = [];
     for (let i = 0; i < 11; i++) {
       const res = await sendCode(form("/sign-in", { email: `ip${i}@example.com` }, { "CF-Connecting-IP": "203.0.113.9" }), env);

@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mockMeasure } from "./helpers";
+import { cookieOf, lastCode, mockEmail, mockMeasure } from "./helpers";
 
 let ipCount = 0;
 const send = (path: string, init: RequestInit & { headers?: Record<string, string> } = {}) =>
@@ -13,14 +13,13 @@ const send = (path: string, init: RequestInit & { headers?: Record<string, strin
   );
 const post = (path: string, data: Record<string, string>, headers: Record<string, string> = {}) =>
   send(path, { method: "POST", body: new URLSearchParams(data), headers: { Origin: env.APP_ORIGIN, ...headers } });
-const cookieOf = (res: Response, name: string) => res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`))!.split(";")[0]!;
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("routes", () => {
   it("goes from email to a listed site", async () => {
     await mockMeasure();
-    const mail = vi.spyOn(env.EMAIL, "send").mockResolvedValue({ messageId: "1" });
+    const mail = mockEmail();
 
     const landing = await send("/");
     expect(await landing.text()).toContain("Your first scan is free.");
@@ -30,7 +29,7 @@ describe("routes", () => {
     expect(sent.status).toBe(303);
     expect(sent.headers.get("Location")).toBe("/sign-in/code");
     const codeCookie = cookieOf(sent, "__Host-sign-in");
-    const code = /^(\d{6}) is your Hobbes code/.exec(mail.mock.calls.at(-1)![0].subject)![1]!;
+    const code = lastCode(mail);
 
     expect((await send("/sign-in/code", { headers: { Cookie: codeCookie } })).status).toBe(200);
     const verified = await post("/sign-in/code", { code }, { Cookie: codeCookie });

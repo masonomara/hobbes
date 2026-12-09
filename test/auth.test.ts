@@ -4,10 +4,7 @@ import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import { currentUser, hashToken, signOut, startSession } from "../src/auth";
 import { SiteAgent } from "../src/site-agent";
-import { addMember, connect, seedSite, seedUser } from "./helpers";
-
-const get = (path: string, cookie?: string) =>
-  exports.default.fetch(new Request(`http://example.com${path}`, { headers: cookie ? { Cookie: cookie } : {} }));
+import { addMember, get, openSocket, seedSite, seedUser } from "./helpers";
 
 describe("membership check", () => {
   it("returns 401 with no cookie", async () => {
@@ -144,17 +141,8 @@ describe("sessions", () => {
     await addMember(siteId, leaving.userId, "member");
     await addMember(siteId, staying.userId, "member");
 
-    const open = async (cookie: string) => {
-      const ws = (await connect(siteId, cookie)).webSocket!;
-      const state = { code: 0 };
-      ws.addEventListener("close", (e) => {
-        state.code = e.code;
-      });
-      ws.accept();
-      return state;
-    };
-    const leavingSocket = await open(leaving.cookie);
-    const stayingSocket = await open(staying.cookie);
+    const leavingSocket = await openSocket(siteId, leaving.cookie);
+    const stayingSocket = await openSocket(siteId, staying.cookie);
 
     const res = await signOut(new Request("http://example.com/sign-out", { method: "POST", headers: { Cookie: leaving.cookie } }), env);
     expect(res.status).toBe(303);
@@ -165,8 +153,7 @@ describe("sessions", () => {
     expect(stayingSocket.code).toBe(0);
     expect((await get(`/api/sites/${siteId}`, leaving.cookie)).status).toBe(401);
     expect((await get(`/api/sites/${siteId}`, staying.cookie)).status).toBe(200);
-    const token = leaving.cookie.split("=")[1]!;
-    const row = await env.DB.prepare("SELECT id FROM sessions WHERE id = ?").bind(await hashToken(token)).first();
+    const row = await env.DB.prepare("SELECT id FROM sessions WHERE id = ?").bind(await hashToken(leaving.token)).first();
     expect(row).toBeNull();
   });
 
@@ -175,9 +162,7 @@ describe("sessions", () => {
     const user = await seedUser("one-agent-down@example.com");
     await addMember(broken, user.userId, "member");
     await addMember(working, user.userId, "member");
-    const ws = (await connect(working, user.cookie)).webSocket!;
-    const closed = new Promise<number>((resolve) => ws.addEventListener("close", (e) => resolve(e.code)));
-    ws.accept();
+    const socket = await openSocket(working, user.cookie);
 
     const closeSession = SiteAgent.prototype.closeSession;
     const failing = vi.spyOn(SiteAgent.prototype, "closeSession").mockImplementation(function (this: SiteAgent, id) {
@@ -188,6 +173,6 @@ describe("sessions", () => {
     failing.mockRestore();
     expect(res.status).toBe(303);
     expect(res.headers.get("Set-Cookie")).toContain("Max-Age=0");
-    expect(await closed).toBe(4001);
+    await vi.waitFor(() => expect(socket.code).toBe(4001));
   });
 });

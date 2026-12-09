@@ -2,19 +2,24 @@ import { getAgentByName } from "agents";
 import { redirect } from "./html";
 
 export type Role = "owner" | "member" | "operator";
-export type Member = { userId: string; sessionId: string; role: Role; expiresAt: number };
+type Member = { sessionId: string; role: Role; expiresAt: number };
 
 const SESSION_COOKIE = "__Host-session";
 const SESSION_MS = 30 * 86_400_000;
 
+const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+export async function sha256(text: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+}
+
 export async function hashToken(token: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return hex(await sha256(token));
 }
 
 // 32 random bytes as 64 hex characters.
 export function newToken(): string {
-  return [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return hex(crypto.getRandomValues(new Uint8Array(32)));
 }
 
 // Anything that isn't a newToken() is dropped here, before it costs a hash and a D1 read.
@@ -86,17 +91,17 @@ export async function requireMember(request: Request, env: Env, siteId: string):
   if (!token) return new Response("Unauthorized", { status: 401 });
   const sessionId = await hashToken(token);
   const row = await env.DB.prepare(
-    `SELECT s.user_id AS userId, m.role AS role, s.expires_at AS expiresAt
+    `SELECT m.role, s.expires_at AS expiresAt
        FROM sessions s
        LEFT JOIN memberships m ON m.user_id = s.user_id AND m.site_id = ?2
             AND NOT EXISTS (SELECT 1 FROM sites WHERE id = ?2 AND removed_at IS NOT NULL)
       WHERE s.id = ?1 AND s.expires_at > ?3`,
   )
     .bind(sessionId, siteId, Date.now())
-    .first<{ userId: string; role: Role | null; expiresAt: number }>();
+    .first<{ role: Role | null; expiresAt: number }>();
   if (!row) return new Response("Unauthorized", { status: 401 });
   if (!row.role) return new Response("Not found", { status: 404 });
-  return { userId: row.userId, sessionId, role: row.role, expiresAt: row.expiresAt };
+  return { sessionId, role: row.role, expiresAt: row.expiresAt };
 }
 
 // Cookies ride along on cross-site POSTs and WebSocket upgrades; Origin is how we refuse them.

@@ -1,12 +1,13 @@
 :root {
   color-scheme: light dark;
   --text: light-dark(#1d1d1f, #f5f5f7);
+  --background: light-dark(#fff, #161617);
   --muted: light-dark(#6e6e73, #98989d);
   --line: light-dark(#d2d2d7, #3a3a3c);
   --error: light-dark(#b3261e, #ff8a80);
   font: 16px/1.5 system-ui, sans-serif;
   color: var(--text);
-  background: light-dark(#fff, #161617);
+  background: var(--background);
 }
 * { box-sizing: border-box; }
 body { max-width: 56rem; margin: 0 auto; padding: 2rem 1.25rem; }
@@ -15,13 +16,12 @@ header { display: flex; justify-content: space-between; align-items: center; mar
 input, button, .button { font: inherit; min-height: 2.75rem; padding: 0 0.875rem; border-radius: 0.5rem; border: 1px solid var(--line); }
 input { width: 100%; background: transparent; color: inherit; }
 button, .button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; color: inherit; background: transparent; text-decoration: none; cursor: pointer; }
-form button, .primary { background: var(--text); color: light-dark(#fff, #161617); border-color: var(--text); }
-form button.quiet, .quiet { background: transparent; color: var(--muted); border-color: transparent; }
+form button, .primary { background: var(--text); color: var(--background); border-color: var(--text); }
+.quiet { background: transparent; color: var(--muted); border-color: transparent; }
 a { color: inherit; }
 :focus-visible { outline: 2px solid light-dark(#0066cc, #4da3ff); outline-offset: 2px; }
 [role="alert"] { color: var(--error); margin: 0; }
 .sign-in { max-width: 20rem; margin: 20vh auto 0; display: grid; gap: 0.75rem; }
-.sign-in form { display: grid; gap: 0.75rem; }
 .add { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
 table { width: 100%; border-collapse: collapse; margin-top: 1.5rem; font-variant-numeric: tabular-nums; }
 th, td { padding: 0.75rem 0.5rem; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; }
@@ -29,9 +29,9 @@ td { white-space: nowrap; }
 th:first-child { text-align: left; padding-left: 0; overflow-wrap: anywhere; }
 thead th { color: var(--muted); font-size: 0.875rem; }
 dialog h2 { white-space: normal; font-size: 1rem; font-weight: 600; margin: 0 0 1rem; overflow-wrap: anywhere; }
-dialog { text-align: left; width: min(20rem, calc(100vw - 2.5rem)); padding: 1.25rem; color: inherit; background: light-dark(#fff, #161617); border: 1px solid var(--line); border-radius: 0.75rem; }
+dialog { text-align: left; width: min(20rem, calc(100vw - 2.5rem)); padding: 1.25rem; color: inherit; background: var(--background); border: 1px solid var(--line); border-radius: 0.75rem; }
 dialog::backdrop { background: rgb(0 0 0 / 0.6); }
-dialog form { display: grid; gap: 0.75rem; }
+.sign-in form, dialog form { display: grid; gap: 0.75rem; }
 dialog .button { width: 100%; margin-top: 0.75rem; }
 
 /* The landing page is always dark: :root's light-dark() colors follow color-scheme. */

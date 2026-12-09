@@ -35,6 +35,15 @@ export function page(body: Html, status = 200): Response {
   });
 }
 
+export function errorText(error?: string): Html | "" {
+  return error ? html`<p role="alert">${error}</p>` : "";
+}
+
+/** One field of a posted form, or "" if it's missing. */
+export async function formField(request: Request, name: string): Promise<string> {
+  return String((await request.formData()).get(name) ?? "");
+}
+
 export function redirect(location: string, ...cookies: string[]): Response {
   const headers = new Headers({ Location: location });
   for (const cookie of cookies) headers.append("Set-Cookie", cookie);

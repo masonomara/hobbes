@@ -1,11 +1,11 @@
 import { runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { User } from "../src/auth";
 import { SiteAgent } from "../src/site-agent";
 import { addSite, blendedScore, removeSite, siteOrigin, sitesScreen } from "../src/sites";
-import { addMember, connect, mockMeasure, seedSite, seedUser } from "./helpers";
+import { addMember, connect, get, mockMeasure, openSocket, seedSite, seedUser } from "./helpers";
 
 const post = (path: string, data: Record<string, string>) =>
   new Request(`http://example.com${path}`, { method: "POST", body: new URLSearchParams(data) });
@@ -17,6 +17,8 @@ async function newUser(): Promise<User & { cookie: string }> {
 }
 
 const add = (user: User, url: string) => addSite(post("/sites", { url }), env, user);
+const remove = (user: User, siteId: string) => removeSite(post("/sites/remove", { site: siteId }), env, user);
+const screenText = async (user: User) => (await sitesScreen(env, user)).text();
 const sitesOf = (userId: string) =>
   env.DB.prepare(
     "SELECT s.id, s.url, m.role FROM memberships m JOIN sites s ON s.id = m.site_id WHERE m.user_id = ?",
@@ -24,6 +26,15 @@ const sitesOf = (userId: string) =>
     .bind(userId)
     .all<{ id: string; url: string; role: string }>()
     .then((r) => r.results);
+
+// A site with an Owner and a Member.
+async function sharedSite(url: string) {
+  const [owner, member] = [await newUser(), await newUser()];
+  await add(owner, url);
+  const site = (await sitesOf(owner.id))[0]!;
+  await addMember(site.id, member.id, "member");
+  return { owner, member, site };
+}
 
 // Reads the agent's storage without getAgentByName, which would start it and create its tables.
 const tablesOf = (siteId: string) =>
@@ -109,7 +120,7 @@ describe("adding sites", () => {
     const [siteA, siteB] = [(await sitesOf(a.id))[0]!, (await sitesOf(b.id))[0]!];
     expect(siteA.id).not.toBe(siteB.id);
     await add(a, "only-a.com");
-    const text = await (await sitesScreen(env, b)).text();
+    const text = await screenText(b);
     expect(text).toContain("shared.com");
     expect(text).not.toContain("only-a.com");
   });
@@ -129,12 +140,12 @@ describe("scans", () => {
     // Let the scan finish, then clear its time, so it can't change the row between these checks.
     await vi.waitFor(async () => expect((await agent.currentRun())?.status).toBe("complete"));
     await env.DB.prepare("UPDATE sites SET latest_run_at = NULL WHERE id = ?").bind(site.id).run();
-    expect(await (await sitesScreen(env, user)).text()).toContain("Scanning");
+    expect(await screenText(user)).toContain("Scanning");
     await env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(new Date().toISOString(), site.id).run();
-    expect(await (await sitesScreen(env, user)).text()).toContain("Scan failed");
+    expect(await screenText(user)).toContain("Scan failed");
     const score = JSON.stringify({ performance: 40, accessibility: 90, seo: 100, bestPractices: 80 });
     await env.DB.prepare("UPDATE sites SET latest_score_json = ? WHERE id = ?").bind(score, site.id).run();
-    const text = await (await sitesScreen(env, user)).text();
+    const text = await screenText(user);
     expect(text).toContain("<td>73</td>");
     expect(text).not.toContain("Scan failed");
   });
@@ -146,7 +157,7 @@ describe("a first scan that can't reach the agent", () => {
     const failing = vi.spyOn(SiteAgent.prototype, "startAnalysis").mockRejectedValueOnce(new Error("agent down"));
     expect((await add(user, "unreachable.com")).status).toBe(303);
     failing.mockRestore();
-    const text = await (await sitesScreen(env, user)).text();
+    const text = await screenText(user);
     expect(text).toContain("unreachable.com");
     expect(text).toContain("Scan failed");
   });
@@ -172,7 +183,7 @@ describe("limits", () => {
     for (let i = 0; i < 20; i++) {
       await add(user, `daily${i}.com`);
       const site = (await sitesOf(user.id))[0]!;
-      await removeSite(post("/sites/remove", { site: site.id }), env, user);
+      await remove(user, site.id);
     }
     const refused = await add(user, "daily-extra.com");
     expect(refused.status).toBe(400);
@@ -187,40 +198,26 @@ describe("limits", () => {
 
 describe("removal", () => {
   it("lets an Owner remove: sockets close with 4004, members lose access, and the API returns 404", async () => {
-    const owner = await newUser();
-    const member = await newUser();
-    await add(owner, "removable.com");
-    const site = (await sitesOf(owner.id))[0]!;
-    await addMember(site.id, member.id, "member");
+    const { owner, member, site } = await sharedSite("removable.com");
 
-    const ws = (await connect(site.id, member.cookie)).webSocket!;
-    const closed = new Promise<number>((resolve) => ws.addEventListener("close", (e) => resolve(e.code)));
-    ws.accept();
+    const socket = await openSocket(site.id, member.cookie);
 
-    const res = await removeSite(post("/sites/remove", { site: site.id }), env, owner);
+    const res = await remove(owner, site.id);
     expect(res.status).toBe(303);
-    expect(await closed).toBe(4004);
+    await vi.waitFor(() => expect(socket.code).toBe(4004));
     expect(await sitesOf(owner.id)).toEqual([]);
     expect(await sitesOf(member.id)).toEqual([]);
     for (const user of [owner, member]) {
-      const api = await exports.default.fetch(
-        new Request(`http://example.com/api/sites/${site.id}`, { headers: { Cookie: user.cookie } }),
-      );
-      expect(api.status).toBe(404);
+      expect((await get(`/api/sites/${site.id}`, user.cookie)).status).toBe(404);
     }
   });
 
   it("ends access and stays listed for the Owner when the agent fails, so a retry finishes it", async () => {
-    const owner = await newUser();
-    const member = await newUser();
-    await add(owner, "stuck.com");
-    const site = (await sitesOf(owner.id))[0]!;
-    await addMember(site.id, member.id, "member");
-    const remove = () => removeSite(post("/sites/remove", { site: site.id }), env, owner);
-    const listed = async (user: User) => (await (await sitesScreen(env, user)).text()).includes("stuck.com");
+    const { owner, member, site } = await sharedSite("stuck.com");
+    const listed = async (user: User) => (await screenText(user)).includes("stuck.com");
 
     const failing = vi.spyOn(SiteAgent.prototype, "remove").mockRejectedValueOnce(new Error("agent down"));
-    await expect(remove()).rejects.toThrow("agent down");
+    await expect(remove(owner, site.id)).rejects.toThrow("agent down");
     failing.mockRestore();
     expect(await listed(owner)).toBe(true);
     expect(await listed(member)).toBe(false);
@@ -231,7 +228,7 @@ describe("removal", () => {
     await add(owner, "another.com");
     expect(await listed(owner)).toBe(true);
 
-    expect((await remove()).status).toBe(303);
+    expect((await remove(owner, site.id)).status).toBe(303);
     expect(await listed(owner)).toBe(false);
     expect(await tablesOf(site.id)).not.toContain("analysis_runs");
   });
@@ -244,7 +241,7 @@ describe("removal", () => {
       await add(user, `mid-scan${i}.com`);
       const site = (await sitesOf(user.id))[0]!;
       ids.push(site.id);
-      await removeSite(post("/sites/remove", { site: site.id }), env, user);
+      await remove(user, site.id);
     }
     // Long enough for a Workflow that wasn't stopped to call its agent again.
     await new Promise((r) => setTimeout(r, 500));
@@ -255,12 +252,8 @@ describe("removal", () => {
   });
 
   it("does nothing when a Member removes", async () => {
-    const owner = await newUser();
-    const member = await newUser();
-    await add(owner, "kept.com");
-    const site = (await sitesOf(owner.id))[0]!;
-    await addMember(site.id, member.id, "member");
-    await removeSite(post("/sites/remove", { site: site.id }), env, member);
+    const { owner, member, site } = await sharedSite("kept.com");
+    await remove(member, site.id);
     expect(await sitesOf(owner.id)).toHaveLength(1);
     expect(await sitesOf(member.id)).toHaveLength(1);
   });
@@ -268,7 +261,7 @@ describe("removal", () => {
   it("doesn't touch an unrelated site", async () => {
     const user = await newUser();
     const other = await seedSite("https://unrelated.com");
-    await removeSite(post("/sites/remove", { site: other }), env, user);
+    await remove(user, other);
     expect(await env.DB.prepare("SELECT removed_at FROM sites WHERE id = ?").bind(other).first()).toEqual({ removed_at: null });
   });
 });

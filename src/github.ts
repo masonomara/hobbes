@@ -1,4 +1,4 @@
-import { cookie, newToken, readToken, startSession } from "./auth";
+import { cookie, newToken, readToken, sha256, startSession } from "./auth";
 import { redirect } from "./html";
 import { signInScreen } from "./sign-in";
 
@@ -6,8 +6,7 @@ const COOKIE = "__Host-github";
 
 // The PKCE challenge doubles as the state: only the browser holding the verifier cookie can match it.
 async function challengeFor(verifier: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  const base64 = btoa(String.fromCharCode(...new Uint8Array(digest)));
+  const base64 = btoa(String.fromCharCode(...(await sha256(verifier))));
   return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 }
 
@@ -26,7 +25,7 @@ export async function toGitHub(env: Env): Promise<Response> {
   return redirect(`https://github.com/login/oauth/authorize?${query}`, cookie(COOKIE, verifier, 600));
 }
 
-async function gitHub(path: string, accessToken: string): Promise<Response> {
+async function gitHub<T>(path: string, accessToken: string): Promise<T> {
   const res = await fetch(`https://api.github.com${path}`, {
     headers: {
       Accept: "application/vnd.github+json",
@@ -36,7 +35,7 @@ async function gitHub(path: string, accessToken: string): Promise<Response> {
     },
   });
   if (!res.ok) throw new Error(`GitHub ${path} answered ${res.status}`);
-  return res;
+  return res.json<T>();
 }
 
 // The account's GitHub ID and primary verified email. The access token is used here and never stored.
@@ -56,8 +55,8 @@ async function identify(code: string, verifier: string, env: Env): Promise<{ id:
   const token = await res.json<{ access_token?: unknown; error?: unknown }>();
   if (typeof token.access_token !== "string") throw new Error(`GitHub refused the code: ${String(token.error)}`);
   const [user, emails] = await Promise.all([
-    gitHub("/user", token.access_token).then((r) => r.json<{ id?: unknown }>()),
-    gitHub("/user/emails", token.access_token).then((r) => r.json<{ email: string; primary: boolean; verified: boolean }[]>()),
+    gitHub<{ id?: unknown }>("/user", token.access_token),
+    gitHub<{ email: string; primary: boolean; verified: boolean }[]>("/user/emails", token.access_token),
   ]);
   if (typeof user.id !== "number") throw new Error("GitHub sent no user ID");
   return { id: user.id, email: emails.find((e) => e.primary && e.verified)?.email.toLowerCase() ?? null };

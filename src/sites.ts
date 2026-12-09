@@ -1,6 +1,6 @@
 import { getAgentByName } from "agents";
 import type { Role, User } from "./auth";
-import { type Html, html, page, redirect } from "./html";
+import { errorText, formField, type Html, html, page, redirect } from "./html";
 
 /** `sites.latest_score_json`: each category's latest score, 0 to 100. */
 export type LatestScore = { performance: number; accessibility: number; bestPractices: number; seo: number };
@@ -63,7 +63,7 @@ export async function sitesScreen(env: Env, user: User, failed?: { url: string; 
 <input name="url" value="${failed?.url ?? ""}" aria-label="Website" placeholder="yourstore.com" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="2048" required autofocus>
 <button>Add site</button>
 </form>
-${failed ? html`<p role="alert">${failed.error}</p>` : ""}
+${errorText(failed?.error)}
 ${results.length ? html`<table><thead><tr><th scope="col">Site</th><th scope="col">Score</th><td></td></tr></thead><tbody>${results.map(siteRow)}</tbody></table>` : ""}
 </main>`,
     failed ? 400 : 200,
@@ -71,7 +71,7 @@ ${results.length ? html`<table><thead><tr><th scope="col">Site</th><th scope="co
 }
 
 export async function addSite(request: Request, env: Env, user: User): Promise<Response> {
-  const input = String((await request.formData()).get("url") ?? "");
+  const input = await formField(request, "url");
   const url = siteOrigin(input);
   if (!url) return sitesScreen(env, user, { url: input, error: "Enter a public website's address." });
   const id = crypto.randomUUID();
@@ -119,7 +119,7 @@ export async function addSite(request: Request, env: Env, user: User): Promise<R
 }
 
 export async function removeSite(request: Request, env: Env, user: User): Promise<Response> {
-  const id = String((await request.formData()).get("site") ?? "");
+  const id = await formField(request, "site");
   // Marking the site removed ends everyone's access. The memberships go last, so if the agent fails,
   // the Owner still sees the site and can remove it again.
   const marked = await env.DB.prepare(
