@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A tiny site for smoke.sh: python3 fixture_site.py PORT. Pages come from fixtures/site/,
-/sitemap.xml lists them under the Host the caller used, and /blocked is a Cloudflare challenge."""
+/sitemap.xml lists them under the Host the caller used, /blocked is a Cloudflare challenge, and
+/blocked-untitled is the same challenge under a title challenge.py doesn't list."""
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,6 +27,9 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/blocked":
             return self.send(403, (FIXTURES / "challenge-cloudflare.html").read_text())
+        if path == "/blocked-untitled":
+            page = (FIXTURES / "challenge-cloudflare.html").read_text()
+            return self.send(403, page.replace("<title>Just a moment...</title>", "<title>Fixture Shop</title>"))
         if path == "/sitemap.xml":
             host = self.headers["Host"]
             locs = "".join(f"<url><loc>http://{host}{p}</loc></url>" for p in PAGES)

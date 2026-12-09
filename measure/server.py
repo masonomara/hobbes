@@ -13,11 +13,15 @@ A stream that ends with neither means the container died.
 
 import json
 import os
+import select
 import shutil
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -117,8 +121,11 @@ class Handler(BaseHTTPRequestHandler):
         run = Path(tempfile.mkdtemp(prefix="hobbes-"))
         (run / "hobbes.toml").write_text(toml)
         env = {**os.environ, "HOBBES_TOML": str(run / "hobbes.toml")}
+        # Its own process group, so stopping it reaches node, Chrome, and SiteOne too.
         proc = subprocess.Popen([sys.executable, str(JOB), mode, str(run), *args],
-                                stdout=subprocess.PIPE, text=True, env=env)
+                                stdout=subprocess.PIPE, text=True, env=env, start_new_session=True)
+        gone = threading.Event()
+        threading.Thread(target=self.watch_caller, args=(proc, gone), daemon=True).start()
         sent, failure = set(), None
         try:
             for line in proc.stdout:
@@ -128,6 +135,8 @@ class Handler(BaseHTTPRequestHandler):
                     sent.add(ev["file"])
                 else:
                     failure = ev
+            if gone.is_set():
+                return
             if proc.wait() == 0:
                 for f in sorted((run / "raw").iterdir()):
                     if f.name not in sent:
@@ -136,11 +145,43 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.event(failure or {"error": "failed", "message": "Measurement failed"})
         except (BrokenPipeError, ConnectionResetError):
-            proc.kill()   # the caller went away. Don't keep measuring for no one
+            gone.set()
+            stop(proc)   # the caller went away. Don't keep measuring for no one
         finally:
             proc.stdout.close()
             proc.wait()
             shutil.rmtree(run, ignore_errors=True)
+
+
+    def watch_caller(self, proc, gone):
+        """Stops the job when the caller hangs up, even while the job writes nothing. The
+        request is read in full, so the socket turns readable only at EOF."""
+        while proc.poll() is None and not gone.is_set():
+            readable, _, _ = select.select([self.connection], [], [], 0.5)
+            try:
+                hung_up = readable and not self.connection.recv(1, socket.MSG_PEEK)
+            except OSError:
+                hung_up = True
+            if hung_up:
+                gone.set()
+                stop(proc)
+
+
+def stop(proc):
+    """SIGTERM to the job's whole group, so Puppeteer can close Chrome, and wait until every
+    process in it has exited. SIGKILL what's left after 10 s."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            return
+        for _ in range(100):
+            proc.poll()   # reap job.py, or it would keep the group alive
+            try:
+                os.killpg(proc.pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
 
 
 def make_server(port):

@@ -5,7 +5,7 @@ ARG SITEONE_VERSION=2.5.1
 ARG SITEONE_SHA256=bd96b9502563aea2581fc248625871e69b60d7f1bb68a484f226c551c73706fd
 ENV CHROME_VERSION=${CHROME_VERSION} SITEONE_VERSION=${SITEONE_VERSION}
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 tzdata ca-certificates curl unzip fonts-liberation libasound2 libatk-bridge2.0-0 libatk1.0-0 \
+      python3 tini tzdata ca-certificates curl unzip fonts-liberation libasound2 libatk-bridge2.0-0 libatk1.0-0 \
       libcairo2 libcups2 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0 libnspr4 libnss3 libpango-1.0-0 \
       libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
  && rm -rf /var/lib/apt/lists/*
@@ -30,4 +30,6 @@ COPY hobbes/tools hobbes/tools
 RUN mkdir /app/tmp && chown node:node /app/tmp
 USER node
 EXPOSE 8080
+# tini as PID 1 reaps the Chrome processes that outlive their parents.
+ENTRYPOINT ["tini", "--"]
 CMD ["python3", "server.py"]

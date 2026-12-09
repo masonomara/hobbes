@@ -1,5 +1,7 @@
 import http.client
 import json
+import os
+import socket
 import sys
 import tempfile
 import threading
@@ -21,6 +23,11 @@ from pathlib import Path
 mode, run = sys.argv[1], Path(sys.argv[2])
 raw = run / "raw"; raw.mkdir()
 behavior = (run / "hobbes.toml").read_text()
+if "silent" in behavior:   # a child that outlives a plain kill of this process, then no output
+    import subprocess
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    Path(__import__("os").environ["FAKE_CHILD_PID"]).write_text(str(child.pid))
+    time.sleep(60)
 if "slow" in behavior:
     time.sleep(2)
 if "challenge" in behavior:
@@ -136,6 +143,35 @@ class Http(unittest.TestCase):
         self.assertEqual(self.post("/lab", LAB_BODY)[0], 409)
         first.join()
         self.assertEqual(self.post("/lab", LAB_BODY)[0], 200)
+
+    def test_a_caller_that_goes_away_stops_a_silent_job_and_its_children(self):
+        pid_file = Path(self.tmp.name) / "child.pid"
+        os.environ["FAKE_CHILD_PID"] = str(pid_file)
+        self.addCleanup(os.environ.pop, "FAKE_CHILD_PID")
+        body = json.dumps({**LAB_BODY, "pages": [{"url": "https://example.test/", "label": "silent"}]}).encode()
+        s = socket.create_connection(("127.0.0.1", self.port))
+        s.sendall(b"POST /lab HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                  + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+        for _ in range(100):
+            if pid_file.exists() and pid_file.read_text():
+                break
+            time.sleep(0.05)
+        child = int(pid_file.read_text())
+        s.close()
+        for _ in range(200):
+            if not server.busy.locked() and not alive(child):
+                break
+            time.sleep(0.05)
+        self.assertFalse(alive(child))
+        self.assertEqual(self.post("/lab", LAB_BODY)[0], 200)
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 if __name__ == "__main__":

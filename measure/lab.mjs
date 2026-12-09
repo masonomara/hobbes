@@ -1,6 +1,7 @@
 import lighthouse, { desktopConfig } from "lighthouse";
 import puppeteer from "puppeteer-core";
 import { AxePuppeteer } from "@axe-core/puppeteer";
+import { screenEmulationMetrics, userAgents } from "lighthouse/core/config/constants.js";
 
 const [mode, url, device] = process.argv.slice(2);
 const CATEGORIES = ["performance", "accessibility", "best-practices", "seo"];
@@ -15,16 +16,24 @@ const browser = await puppeteer.launch({
 });
 try {
   const page = await browser.newPage();
+  // The main document's status. Lighthouse reports none when the document errored (a 403).
+  let status = null;
+  page.on("response", (r) => {
+    if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) status = r.status();
+  });
   const config = device === "desktop" ? desktopConfig : undefined;
   let out;
   if (mode === "lighthouse") {
     const { lhr } = await lighthouse(url, { output: "json", logLevel: "error", onlyCategories: CATEGORIES }, config, page);
-    const doc = lhr.audits["network-requests"]?.details?.items?.find((r) => r.url === lhr.mainDocumentUrl);
-    out = { lighthouseResult: lhr, _page: { status: doc?.statusCode ?? null } };
+    out = { lighthouseResult: lhr, _page: { status } };
   } else {
     // Lighthouse's own emulation for this device, so axe sees the layout Lighthouse scored.
-    await lighthouse(url, { onlyAudits: ["viewport"], logLevel: "error" }, config, page);
-    out = { axe: await new AxePuppeteer(page).analyze(), _page: { status: null } };
+    // lighthouse() resets it when it returns, so it's set here instead.
+    const screen = screenEmulationMetrics[device];
+    await page.setUserAgent({ userAgent: userAgents[device] });
+    await page.setViewport({ width: screen.width, height: screen.height, deviceScaleFactor: screen.deviceScaleFactor, isMobile: screen.mobile, hasTouch: screen.mobile });
+    await page.goto(url, { waitUntil: "load", timeout: 45_000 });
+    out = { axe: await new AxePuppeteer(page).analyze(), _page: { status } };
   }
   out._page.title = await page.title();
   out._page.html = (await page.content()).slice(0, 200_000);

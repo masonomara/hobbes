@@ -50,10 +50,13 @@ def lab(run, device):
             raise Failed(f"{url}: {runs} of {psi.RUNS} Lighthouse runs succeeded")
     for _label, url in urls:
         r = psi.run_lab("axe", url, device, 150)
-        r.check_returncode()
+        if r.returncode != 0:
+            raise Failed(f"{url}: the axe pass failed: {r.stderr.strip()[-300:]}")
         d = json.loads(r.stdout)
         page = d.pop("_page")
         challenge.check(url, page["status"], page["title"], page["html"])
+        if page["status"] is None or page["status"] >= 400:
+            raise Failed(f"{url}: the axe pass got HTTP {page['status']}")
         name = psi.cache_path(raw, url, device).name.removesuffix(".psi.json")
         (raw / f"{name}.axe.json").write_text(json.dumps(d))
     (raw / f"ranges-{device}.json").write_text(json.dumps(psi.ranges(raw, urls, device)))
