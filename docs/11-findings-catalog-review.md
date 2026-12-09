@@ -47,26 +47,26 @@ Diff review of branch `phase-1-url-scan/findings-catalog` against `main`, checke
 
 8. **`measure/hobbes/tools/psi.py:133-140`**: new `read_lab()`, shared by `fetch()` and the axe pass in `job.lab`; and `ranges()` restructured (`psi.py:395-407`). Behavior looks unchanged. Commit `a0d80b7` ("measurement refinement"), which names no doc.
 
-    - [ ] No change: reported for the record. Check: none.
+    - [x] No change: reported for the record. Check: none.
 
 9. **`measure/hobbes/tools/job.py:47-60`**: `lab()` unpacks `(label, url)`, uses `read_lab`, and builds the `.axe.json` name from `psi.slug` instead of `psi.cache_path(...).name`. Same file name. Same commit `a0d80b7`.
 
-    - [ ] No change: reported for the record. Check: none.
+    - [x] No change: reported for the record. Check: none.
 
 10. **`measure/hobbes/tools/crawl.py:208`**: `pin_regexes` computes the chunk size once. No behavior change. Same commit `a0d80b7`.
 
-    - [ ] No change: reported for the record. Check: none.
+    - [x] No change: reported for the record. Check: none.
 
 11. **`measure/server.py`**: `send_file()` helper for `run_job` and a removed blank line. Same commit `a0d80b7`.
 
-    - [ ] No change: reported for the record. Check: none.
+    - [x] No change: reported for the record. Check: none.
 
 12. **`docs/04-scope.md`**: *Measurement container* ticked (`a0d80b7`), plus the Fix pipeline prompt audit line (`238026d`). **`docs/01-goal.md`**: the screens rule (`238026d`).
 
-    - [ ] No change: reported for the record. Check: none.
+    - [x] No change: reported for the record. Check: none.
 
 13. **`PROTOCOL.md`** rewritten and **`opencode/AGENTS.md`** added (`1c0889b`, "updated protocol"). Workflow files, unrelated to this feature.
 
-    - [ ] No change: reported for the record. Check: none.
+    - [x] No change: reported for the record. Check: none.
 
 ## My review
