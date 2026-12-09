@@ -1,7 +1,9 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { User } from "../src/auth";
+import { SiteAgent } from "../src/site-agent";
 import { addSite, blendedScore, removeSite, siteOrigin, sitesScreen } from "../src/sites";
 import { addMember, connect, mockMeasure, seedSite, seedUser } from "./helpers";
 
@@ -22,6 +24,12 @@ const sitesOf = (userId: string) =>
     .bind(userId)
     .all<{ id: string; url: string; role: string }>()
     .then((r) => r.results);
+
+// Reads the agent's storage without getAgentByName, which would start it and create its tables.
+const tablesOf = (siteId: string) =>
+  runInDurableObject(env.SITE_AGENT.get(env.SITE_AGENT.idFromName(siteId)), (_agent, ctx) =>
+    ctx.storage.sql.exec<{ name: string }>("SELECT name FROM sqlite_master").toArray().map((t) => t.name),
+  );
 
 let introspector: Awaited<ReturnType<typeof mockMeasure>>;
 beforeAll(async () => {
@@ -177,6 +185,32 @@ describe("removal", () => {
       );
       expect(api.status).toBe(404);
     }
+  });
+
+  it("ends access and stays listed for the Owner when the agent fails, so a retry finishes it", async () => {
+    const owner = await newUser();
+    const member = await newUser();
+    await add(owner, "stuck.com");
+    const site = (await sitesOf(owner.id))[0]!;
+    await addMember(site.id, member.id, "member");
+    const remove = () => removeSite(post("/sites/remove", { site: site.id }), env, owner);
+    const listed = async (user: User) => (await (await sitesScreen(env, user)).text()).includes("stuck.com");
+
+    const failing = vi.spyOn(SiteAgent.prototype, "remove").mockRejectedValueOnce(new Error("agent down"));
+    await expect(remove()).rejects.toThrow("agent down");
+    failing.mockRestore();
+    expect(await listed(owner)).toBe(true);
+    expect(await listed(member)).toBe(false);
+    for (const user of [owner, member]) expect((await connect(site.id, user.cookie)).status).toBe(404);
+
+    // Adding a site clears old removed ones. One whose removal isn't finished must survive that.
+    await env.DB.prepare("UPDATE sites SET created_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").bind(site.id).run();
+    await add(owner, "another.com");
+    expect(await listed(owner)).toBe(true);
+
+    expect((await remove()).status).toBe(303);
+    expect(await listed(owner)).toBe(false);
+    expect(await tablesOf(site.id)).not.toContain("analysis_runs");
   });
 
   it("does nothing when a Member removes", async () => {

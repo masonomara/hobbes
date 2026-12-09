@@ -14,7 +14,8 @@ Diff review of branch `phase-1-url-scan/sign-up-and-add-site` against `main`, ch
 ### Bugs
 
 1. **If the site agent fails during a removal, the removal can't be finished.** `src/sites.ts:117-126`. The memberships are deleted in D1 first, and then the agent is called. If that call fails, the Owner gets an error page. Trying again does nothing, because they no longer have an Owner membership. The agent keeps its runs and findings, and open sockets stay open (confirmed: after a failed call and a retry, the agent still had its run). The plan says sockets close and the agent deletes its data.
-    - [ ] Files: `src/sites.ts`, `test/sites.test.ts`. Check: new test: the agent call fails once, the Owner can retry or the cleanup still happens, and the agent ends up with no runs.
+    - [x] Files: `src/sites.ts`, `test/sites.test.ts`. Check: new test: the agent call fails once, the Owner can retry or the cleanup still happens, and the agent ends up with no runs.
+    - *Fixed: marking the site removed ends access, the agent is cleared next, and the memberships go last, so the Owner still sees the site and can remove it again.*
 
 2. **The URL check accepts private names that end in two dots.** `src/sites.ts:30-35`. Only one trailing dot is removed, so the suffix check misses the rest. `localhost..` is saved as `https://localhost.`, and `a.local..` and `metadata.google.internal..` pass too (confirmed). The plan says this check rejects single-word hosts and private suffixes. Nothing fetches these URLs yet, and the plan's two later checks in *First scan* should also catch them. `foo.localdomain` and `x.private` pass as well, because those suffixes aren't on the list.
     - [ ] Files: `src/sites.ts`, `test/sites.test.ts`. Check: unit tests: `localhost..`, `a.local..`, and `metadata.google.internal..` are rejected, and `shop.com.` is still accepted.

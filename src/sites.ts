@@ -51,7 +51,8 @@ function siteRow(site: SiteRow): Html {
 export async function sitesScreen(env: Env, user: User, failed?: { url: string; error: string }): Promise<Response> {
   const { results } = await env.DB.prepare(
     `SELECT s.id, s.url, m.role, s.latest_score_json AS score, s.latest_run_at AS latestRunAt
-       FROM memberships m JOIN sites s ON s.id = m.site_id WHERE m.user_id = ? ORDER BY s.created_at DESC`,
+       FROM memberships m JOIN sites s ON s.id = m.site_id WHERE m.user_id = ?
+        AND (s.removed_at IS NULL OR m.role = 'owner') ORDER BY s.created_at DESC`,
   )
     .bind(user.id)
     .all<SiteRow>();
@@ -79,7 +80,11 @@ export async function addSite(request: Request, env: Env, user: User): Promise<R
   // One transaction, and the duplicate check, both limits, and the insert are one statement, so two
   // submits at once can't both get through.
   const [, inserted, , listed, kept] = await env.DB.batch<{ n: number }>([
-    env.DB.prepare("DELETE FROM sites WHERE removed_at IS NOT NULL AND created_at <= ?").bind(dayAgo),
+    // A removed site that still has memberships is waiting for its Owner to retry the removal.
+    env.DB.prepare(
+      `DELETE FROM sites WHERE removed_at IS NOT NULL AND created_at <= ?
+          AND NOT EXISTS (SELECT 1 FROM memberships WHERE site_id = sites.id)`,
+    ).bind(dayAgo),
     env.DB.prepare(
       `INSERT INTO sites (id, url, created_at, added_by) SELECT ?1, ?2, ?3, ?4
         WHERE NOT EXISTS (SELECT 1 FROM memberships m JOIN sites s ON s.id = m.site_id WHERE m.user_id = ?4 AND s.url = ?2)
@@ -113,16 +118,17 @@ export async function addSite(request: Request, env: Env, user: User): Promise<R
 
 export async function removeSite(request: Request, env: Env, user: User): Promise<Response> {
   const id = String((await request.formData()).get("site") ?? "");
-  // Only an Owner's request marks the site removed, and only a removed site loses its memberships.
-  const [removed] = await env.DB.batch([
-    env.DB.prepare(
-      `UPDATE sites SET removed_at = ?1 WHERE id = ?2
-          AND EXISTS (SELECT 1 FROM memberships WHERE site_id = ?2 AND user_id = ?3 AND role = 'owner')`,
-    ).bind(new Date().toISOString(), id, user.id),
-    env.DB.prepare(
-      "DELETE FROM memberships WHERE site_id = ?1 AND EXISTS (SELECT 1 FROM sites WHERE id = ?1 AND removed_at IS NOT NULL)",
-    ).bind(id),
-  ]);
-  if (removed!.meta.changes) await (await getAgentByName(env.SITE_AGENT, id)).remove();
+  // Marking the site removed ends everyone's access. The memberships go last, so if the agent fails,
+  // the Owner still sees the site and can remove it again.
+  const marked = await env.DB.prepare(
+    `UPDATE sites SET removed_at = ?1 WHERE id = ?2
+        AND EXISTS (SELECT 1 FROM memberships WHERE site_id = ?2 AND user_id = ?3 AND role = 'owner')`,
+  )
+    .bind(new Date().toISOString(), id, user.id)
+    .run();
+  if (marked.meta.changes) {
+    await (await getAgentByName(env.SITE_AGENT, id)).remove();
+    await env.DB.prepare("DELETE FROM memberships WHERE site_id = ?").bind(id).run();
+  }
   return redirect("/");
 }

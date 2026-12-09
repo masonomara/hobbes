@@ -82,6 +82,7 @@ export async function requireMember(request: Request, env: Env, siteId: string):
     `SELECT s.user_id AS userId, m.role AS role, s.expires_at AS expiresAt
        FROM sessions s
        LEFT JOIN memberships m ON m.user_id = s.user_id AND m.site_id = ?2
+            AND NOT EXISTS (SELECT 1 FROM sites WHERE id = ?2 AND removed_at IS NOT NULL)
       WHERE s.id = ?1 AND s.expires_at > ?3`,
   )
     .bind(sessionId, siteId, Date.now())
