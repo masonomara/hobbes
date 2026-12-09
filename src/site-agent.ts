@@ -87,6 +87,12 @@ export class SiteAgent extends Agent<Env, SiteState> {
     }
   }
 
+  // Closes every socket and deletes everything this agent stores.
+  async remove() {
+    for (const connection of this.getConnections()) connection.close(4004, "Site removed");
+    await this.destroy();
+  }
+
   // Access is checked once, at connect, so a socket whose session has since expired is closed
   // before it can receive anything new.
   override setState(state: SiteState) {

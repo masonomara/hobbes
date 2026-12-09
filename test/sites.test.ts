@@ -1,0 +1,199 @@
+import { env, exports } from "cloudflare:workers";
+import { getAgentByName } from "agents";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { User } from "../src/auth";
+import { addSite, blendedScore, removeSite, siteOrigin, sitesScreen } from "../src/sites";
+import { addMember, connect, mockMeasure, seedSite, seedUser } from "./helpers";
+
+const post = (path: string, data: Record<string, string>) =>
+  new Request(`http://example.com${path}`, { method: "POST", body: new URLSearchParams(data) });
+
+async function newUser(): Promise<User & { cookie: string }> {
+  const email = `${crypto.randomUUID()}@example.com`;
+  const { userId, cookie } = await seedUser(email);
+  return { id: userId, email, cookie };
+}
+
+const add = (user: User, url: string) => addSite(post("/sites", { url }), env, user);
+const sitesOf = (userId: string) =>
+  env.DB.prepare(
+    "SELECT s.id, s.url, m.role FROM memberships m JOIN sites s ON s.id = m.site_id WHERE m.user_id = ?",
+  )
+    .bind(userId)
+    .all<{ id: string; url: string; role: string }>()
+    .then((r) => r.results);
+
+let introspector: Awaited<ReturnType<typeof mockMeasure>>;
+beforeAll(async () => {
+  introspector = await mockMeasure();
+});
+afterAll(() => introspector[Symbol.asyncDispose]());
+
+describe("siteOrigin", () => {
+  it.each([
+    ["https://Shop.com/a?b#c", "https://shop.com"],
+    ["shop.com.", "https://shop.com"],
+    ["bücher.de", "https://xn--bcher-kva.de"],
+    ["x.com:443", "https://x.com"],
+    ["hazel.myshopify.com", "https://hazel.myshopify.com"],
+    ["http://shop.com", "http://shop.com"],
+  ])("accepts %s", (input, origin) => {
+    expect(siteOrigin(input)).toBe(origin);
+  });
+
+  it.each([
+    "",
+    "shop",
+    "http://0x7f.1",
+    "http://2130706433",
+    "169.254.169.254",
+    "[::1]",
+    "localhost:3000",
+    "https://u:p@x.com",
+    "ftp://x.com",
+    "javascript:alert(1)",
+    "mailto:a@b.c",
+    "x.com:8443",
+    "a.internal",
+    "a.local.",
+    "http://1.2.3.4.",
+  ])("rejects %j", (input) => {
+    expect(siteOrigin(input)).toBeNull();
+  });
+});
+
+describe("score", () => {
+  it("blends the four categories and rounds down", () => {
+    expect(blendedScore({ performance: 100, accessibility: 100, seo: 100, bestPractices: 100 })).toBe(100);
+    expect(blendedScore({ performance: 99, accessibility: 100, seo: 100, bestPractices: 100 })).toBe(99);
+    expect(blendedScore({ performance: 40, accessibility: 90, seo: 100, bestPractices: 80 })).toBe(73);
+  });
+});
+
+describe("adding sites", () => {
+  it("makes one site and one Owner membership from two submits at once", async () => {
+    const user = await newUser();
+    await Promise.all([add(user, "twice.com"), add(user, "twice.com")]);
+    expect(await sitesOf(user.id)).toEqual([expect.objectContaining({ url: "https://twice.com", role: "owner" })]);
+  });
+
+  it("redirects home on success and shows an error, keeping the input, on a bad URL", async () => {
+    const user = await newUser();
+    const ok = await add(user, "fine.com");
+    expect(ok.status).toBe(303);
+    expect(ok.headers.get("Location")).toBe("/");
+    const bad = await add(user, "localhost:3000");
+    expect(bad.status).toBe(400);
+    const text = await bad.text();
+    expect(text).toContain("Enter a public website&#39;s address.");
+    expect(text).toContain('value="localhost:3000"');
+  });
+
+  it("keeps two users' copies of one URL separate and never shows another user's sites", async () => {
+    const [a, b] = [await newUser(), await newUser()];
+    await add(a, "shared.com");
+    await add(b, "shared.com");
+    const [siteA, siteB] = [(await sitesOf(a.id))[0]!, (await sitesOf(b.id))[0]!];
+    expect(siteA.id).not.toBe(siteB.id);
+    await add(a, "only-a.com");
+    const text = await (await sitesScreen(env, b)).text();
+    expect(text).toContain("shared.com");
+    expect(text).not.toContain("only-a.com");
+  });
+});
+
+describe("scans", () => {
+  it("starts one signup run, and the row shows Scanning, then Scan failed, then the score", async () => {
+    const user = await newUser();
+    await add(user, "scanned.com");
+    const site = (await sitesOf(user.id))[0]!;
+    const agent = await getAgentByName(env.SITE_AGENT, site.id);
+    expect(await agent.currentRun()).toMatchObject({ status: expect.stringMatching(/queued|running|complete/) });
+
+    expect(await (await sitesScreen(env, user)).text()).toContain("Scanning");
+    await env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(new Date().toISOString(), site.id).run();
+    expect(await (await sitesScreen(env, user)).text()).toContain("Scan failed");
+    const score = JSON.stringify({ performance: 40, accessibility: 90, seo: 100, bestPractices: 80 });
+    await env.DB.prepare("UPDATE sites SET latest_score_json = ? WHERE id = ?").bind(score, site.id).run();
+    const text = await (await sitesScreen(env, user)).text();
+    expect(text).toContain("<td>73</td>");
+    expect(text).not.toContain("Scan failed");
+  });
+});
+
+describe("limits", () => {
+  it("lets 10 of 12 parallel adds through", async () => {
+    const user = await newUser();
+    await Promise.all(Array.from({ length: 12 }, (_, i) => add(user, `parallel${i}.com`)));
+    expect(await sitesOf(user.id)).toHaveLength(10);
+  });
+
+  it("refuses an 11th site with a message about the limit", async () => {
+    const user = await newUser();
+    for (let i = 0; i < 10; i++) await add(user, `full${i}.com`);
+    const res = await add(user, "one-more.com");
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("You have 10 sites. Remove one to add another.");
+  });
+
+  it("counts removed sites toward 20 a day, and allows more a day later", async () => {
+    const user = await newUser();
+    for (let i = 0; i < 20; i++) {
+      await add(user, `daily${i}.com`);
+      const site = (await sitesOf(user.id))[0]!;
+      await removeSite(post("/sites/remove", { site: site.id }), env, user);
+    }
+    const refused = await add(user, "daily-extra.com");
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("Too many new sites today");
+
+    const dayAgo = new Date(Date.now() - 86_400_000 - 1000).toISOString();
+    await env.DB.prepare("UPDATE sites SET created_at = ? WHERE added_by = ?").bind(dayAgo, user.id).run();
+    expect((await add(user, "daily-extra.com")).status).toBe(303);
+    expect(await sitesOf(user.id)).toHaveLength(1);
+  });
+});
+
+describe("removal", () => {
+  it("lets an Owner remove: sockets close with 4004, members lose access, and the API returns 404", async () => {
+    const owner = await newUser();
+    const member = await newUser();
+    await add(owner, "removable.com");
+    const site = (await sitesOf(owner.id))[0]!;
+    await addMember(site.id, member.id, "member");
+
+    const ws = (await connect(site.id, member.cookie)).webSocket!;
+    const closed = new Promise<number>((resolve) => ws.addEventListener("close", (e) => resolve(e.code)));
+    ws.accept();
+
+    const res = await removeSite(post("/sites/remove", { site: site.id }), env, owner);
+    expect(res.status).toBe(303);
+    expect(await closed).toBe(4004);
+    expect(await sitesOf(owner.id)).toEqual([]);
+    expect(await sitesOf(member.id)).toEqual([]);
+    for (const user of [owner, member]) {
+      const api = await exports.default.fetch(
+        new Request(`http://example.com/api/sites/${site.id}`, { headers: { Cookie: user.cookie } }),
+      );
+      expect(api.status).toBe(404);
+    }
+  });
+
+  it("does nothing when a Member removes", async () => {
+    const owner = await newUser();
+    const member = await newUser();
+    await add(owner, "kept.com");
+    const site = (await sitesOf(owner.id))[0]!;
+    await addMember(site.id, member.id, "member");
+    await removeSite(post("/sites/remove", { site: site.id }), env, member);
+    expect(await sitesOf(owner.id)).toHaveLength(1);
+    expect(await sitesOf(member.id)).toHaveLength(1);
+  });
+
+  it("doesn't touch an unrelated site", async () => {
+    const user = await newUser();
+    const other = await seedSite("https://unrelated.com");
+    await removeSite(post("/sites/remove", { site: other }), env, user);
+    expect(await env.DB.prepare("SELECT removed_at FROM sites WHERE id = ?").bind(other).first()).toEqual({ removed_at: null });
+  });
+});

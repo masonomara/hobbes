@@ -867,11 +867,11 @@ From Business Rules: **every limit is enforced server-side**, and the banned-wor
 - [ ] **Codes**: a new email creates one user, and the same email in other capitals finds that user. Two parallel correct submits make one session. Of 8 parallel wrong guesses, 5 are checked, and then the right code fails. A code fails from another browser and after 10 minutes. The 11th code in a day and the 11th request a minute from one IP get `429`. A failed send leaves no row.
 - [ ] **GitHub**: links to an existing email account; finds the user by ID after their GitHub email changes; refuses an unverified email, a wrong `state` (before calling GitHub), and a refused code.
 - [ ] **Landing**: signed out, `/` offers sign-in and says the first scan is free; signed in, `/` shows Sites.
-- [ ] **Sites**: two submits of one URL at once make one site and one Owner membership; another user's sites never show; the accepted and rejected URL lists pass.
-- [ ] **Scans**: adding a site starts one `signup` run; the row shows "Scanning", then "Scan failed" or the score.
-- [ ] **Score**: four 100s make 100; 99 performance and the rest 100 makes 99; the example in The score makes 73.
-- [ ] **Limits**: of 12 parallel adds, 10 succeed; the 21st add in a day fails even after removals, and works again a day later.
-- [ ] **Removal**: an Owner's removal closes open sockets with `4004`, hides the site from every member, and makes its API return `404`; a Member's does nothing.
+- [x] **Sites**: two submits of one URL at once make one site and one Owner membership; another user's sites never show; the accepted and rejected URL lists pass.
+- [x] **Scans**: adding a site starts one `signup` run; the row shows "Scanning", then "Scan failed" or the score.
+- [x] **Score**: four 100s make 100; 99 performance and the rest 100 makes 99; the example in The score makes 73.
+- [x] **Limits**: of 12 parallel adds, 10 succeed; the 21st add in a day fails even after removals, and works again a day later.
+- [x] **Removal**: an Owner's removal closes open sockets with `4004`, hides the site from every member, and makes its API return `404`; a Member's does nothing.
 - [ ] **Routes**: the whole path from email to a listed site through `exports.default.fetch`; `POST /sites` signed out goes to `/sign-in`; a form post with a foreign `Origin` gets `403`.
 - [ ] **Banned words**: the six new source files join the list in `test/banned-words.test.ts`.
 
@@ -978,8 +978,8 @@ If the app ever moves to another domain, `routes`, `APP_ORIGIN`, `EMAIL_FROM`, a
 - [x] GitHub sign-in
 
 ### Phase 4: Sites
-- [ ] Add, scan, and list sites
-- [ ] Remove a site
+- [x] Add, scan, and list sites
+- [x] Remove a site
 
 ### Phase 5: Connect and check
 - [ ] Routes
