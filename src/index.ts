@@ -1,6 +1,11 @@
 import { getAgentByName, routeAgentRequest } from "agents";
-import { checkOrigin, requireMember } from "./auth";
-import { SESSION_EXPIRES_HEADER } from "./site-agent";
+import { checkOrigin, currentUser, requireMember, signOut } from "./auth";
+import { gitHubCallback, toGitHub } from "./github";
+import { redirect } from "./html";
+import { landing } from "./landing";
+import { codeScreen, sendCode, signInScreen, verifyCode } from "./sign-in";
+import { addSite, removeSite, sitesScreen } from "./sites";
+import { SESSION_EXPIRES_HEADER, SESSION_ID_HEADER } from "./site-agent";
 
 export { AnalysisWorkflow } from "./analysis-workflow";
 export { SiteAgent } from "./site-agent";
@@ -15,8 +20,9 @@ async function guardAgent(request: Request, env: Env, siteId: string): Promise<R
   if (denied) return denied;
   const member = await requireMember(request, env, siteId);
   if (member instanceof Response) return member;
-  // Overwritten on every request, so a client can't choose its own expiry.
+  // Overwritten on every request, so a client can't choose its own session or expiry.
   const forwarded = new Request(request);
+  forwarded.headers.set(SESSION_ID_HEADER, member.sessionId);
   forwarded.headers.set(SESSION_EXPIRES_HEADER, String(member.expiresAt));
   return forwarded;
 }
@@ -36,6 +42,44 @@ async function route(request: Request, env: Env): Promise<Response> {
 
   const denied = checkOrigin(request, env);
   if (denied) return denied;
+
+  const { pathname } = new URL(request.url);
+  // Every screen's form posts this type, and formData() throws on a body it can't read.
+  const type = request.headers.get("Content-Type")?.split(";")[0]!.trim().toLowerCase();
+  if (request.method === "POST" && !pathname.startsWith("/api/") && type !== "application/x-www-form-urlencoded") {
+    return new Response("Bad request", { status: 400 });
+  }
+
+  switch (`${request.method} ${pathname}`) {
+    case "HEAD /":
+    case "GET /": {
+      const user = await currentUser(request, env);
+      return user ? sitesScreen(env, user) : landing();
+    }
+    case "HEAD /sign-in":
+    case "GET /sign-in":
+      return signInScreen();
+    case "POST /sign-in":
+      return sendCode(request, env);
+    case "GET /sign-in/code":
+      return codeScreen(request, env);
+    case "POST /sign-in/code":
+      return verifyCode(request, env);
+    case "GET /sign-in/github":
+      return toGitHub(env);
+    case "GET /sign-in/github/callback":
+      return gitHubCallback(request, env);
+    case "POST /sign-out":
+      return signOut(request, env);
+    case "POST /sites": {
+      const user = await currentUser(request, env);
+      return user ? addSite(request, env, user) : redirect("/sign-in");
+    }
+    case "POST /sites/remove": {
+      const user = await currentUser(request, env);
+      return user ? removeSite(request, env, user) : redirect("/sign-in");
+    }
+  }
 
   const site = sitePattern.exec(request.url);
   if (site && request.method === "GET") {

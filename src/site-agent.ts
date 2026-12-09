@@ -2,9 +2,9 @@ import { Agent, type Connection, type ConnectionContext } from "agents";
 
 type RunStatus = "queued" | "running" | "complete" | "failed";
 type Run = { id: string; status: RunStatus; startedAt: string; finishedAt: string | null; error: string | null };
-export type SiteState = { run: Run | null };
+type SiteState = { run: Run | null };
 
-export type Domain = "A11Y" | "SEO" | "PERF" | "SEC" | "BP";
+type Domain = "A11Y" | "SEO" | "PERF" | "SEC" | "BP";
 export type Finding = {
   key: string; displayId: string; domain: Domain; system: string;
   title: string; what: string; why: string; source: string; target: string;
@@ -36,9 +36,11 @@ export const MIGRATIONS = [
    )`,
 ];
 
-// Set by the Worker's guard on each agent request: the session's expiry, in epoch milliseconds.
+// Set by the Worker's guard on each agent request: the session's ID (a hash, never the cookie), and
+// its expiry in epoch milliseconds.
+export const SESSION_ID_HEADER = "x-hobbes-session-id";
 export const SESSION_EXPIRES_HEADER = "x-hobbes-session-expires";
-type ConnectionInfo = { sessionExpiresAt: number };
+type ConnectionInfo = { sessionId: string | null; sessionExpiresAt: number };
 
 // Every run will cost a crawl and a container, so each site gets a rolling daily cap.
 // Provisional: the number will vary by plan once billing exists.
@@ -66,13 +68,48 @@ export class SiteAgent extends Agent<Env, SiteState> {
     });
   }
 
+  // The Workflow logs every unexpected error itself, including a run it couldn't mark failed, so the
+  // SDK's default console.error would only repeat those, or report a failure we threw on purpose.
+  async onWorkflowError(workflowName: string, workflowId: string, error: string) {
+    console.info(`Workflow ${workflowName}/${workflowId} ended with: ${error}`);
+  }
+
   // Browsers watch; only the Worker and the Workflow change state.
   shouldConnectionBeReadonly() {
     return true;
   }
 
   onConnect(connection: Connection<ConnectionInfo>, ctx: ConnectionContext) {
-    connection.setState({ sessionExpiresAt: Number(ctx.request.headers.get(SESSION_EXPIRES_HEADER)) });
+    const { headers } = ctx.request;
+    connection.setState({
+      sessionId: headers.get(SESSION_ID_HEADER),
+      sessionExpiresAt: Number(headers.get(SESSION_EXPIRES_HEADER)),
+    });
+  }
+
+  closeSession(sessionId: string) {
+    for (const connection of this.getConnections<ConnectionInfo>()) {
+      if (connection.state?.sessionId === sessionId) connection.close(4001, "Signed out");
+    }
+  }
+
+  // Closes every socket, stops a running scan, and deletes everything this agent stores.
+  async remove() {
+    for (const connection of this.getConnections()) connection.close(4004, "Site removed");
+    if (this.state.run) await this.stopWorkflow(this.state.run.id);
+    await this.destroy();
+  }
+
+  // A Workflow left running would call this agent after its tables are gone, and wake it to make new
+  // ones. It can outlive its run's "failed" or "complete", so this asks the Workflow, not the run.
+  private async stopWorkflow(runId: string) {
+    try {
+      const { status } = await this.getWorkflowStatus("ANALYSIS_WORKFLOW", runId);
+      if (!["complete", "errored", "terminated"].includes(status)) await this.terminateWorkflow(runId);
+    } catch (error) {
+      // It never started, has just ended, or is too old to look up. None of those stops a removal.
+      console.warn(`Workflow of run ${runId} wasn't stopped:`, error);
+    }
   }
 
   // Access is checked once, at connect, so a socket whose session has since expired is closed

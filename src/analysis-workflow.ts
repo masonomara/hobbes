@@ -1,5 +1,4 @@
-import { AgentWorkflow } from "agents/workflows";
-import type { AgentWorkflowEvent, AgentWorkflowStep } from "agents/workflows";
+import { AgentWorkflow, type AgentWorkflowEvent, type AgentWorkflowStep } from "agents/workflows";
 import { NonRetryableError } from "cloudflare:workflows";
 import type { SiteAgent } from "./site-agent";
 
@@ -19,7 +18,12 @@ export class AnalysisWorkflow extends AgentWorkflow<SiteAgent, { runId: string }
       const ours = raw.match(/^NonRetryableError: (.*)$/s);
       if (!ours) console.error(`Analysis run ${runId} failed:`, error);
       const message = ours ? ours[1]! : "The analysis failed";
-      await step.do("fail", () => this.agent.markRun(runId, "failed", message));
+      try {
+        await step.do("fail", () => this.agent.markRun(runId, "failed", message));
+      } catch (failError) {
+        console.error(`Analysis run ${runId} couldn't be marked failed:`, failError);
+        throw failError;
+      }
       throw error;
     }
   }

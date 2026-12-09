@@ -1,0 +1,136 @@
+import { getAgentByName } from "agents";
+import type { Role, User } from "./auth";
+import { errorText, formField, type Html, html, page, redirect } from "./html";
+
+/** `sites.latest_score_json`: each category's latest score, 0 to 100. */
+export type LatestScore = { performance: number; accessibility: number; bestPractices: number; seo: number };
+
+// Each category's share of the one score on the Sites screen, out of 100.
+const WEIGHTS: LatestScore = { performance: 35, accessibility: 30, seo: 20, bestPractices: 15 };
+
+/** Rounded down, so only a site with four perfect categories shows 100. */
+export function blendedScore(score: LatestScore): number {
+  const keys = Object.keys(WEIGHTS) as (keyof LatestScore)[];
+  return Math.floor(keys.reduce((sum, key) => sum + WEIGHTS[key] * score[key], 0) / 100);
+}
+
+// Provisional: both will vary by plan once billing exists.
+const MAX_SITES = 10;
+const ADDS_PER_DAY = 20;
+const DAY_MS = 86_400_000;
+
+const PRIVATE_SUFFIX = /\.(localhost|local|localdomain|internal|intranet|private|lan|home|corp|test|invalid|example|onion|arpa)$/;
+
+/** The site's origin, or null if the text isn't a public website's address. */
+export function siteOrigin(input: string): string | null {
+  const text = input.trim();
+  const withScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`;
+  if (!URL.canParse(withScheme)) return null;
+  const url = new URL(withScheme);
+  const host = url.hostname.replace(/\.+$/, "");
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.port || url.username || url.password) return null;
+  // The parser turns every spelling of an IPv4 address (0x7f.1, 2130706433) into dotted form.
+  if (host.startsWith("[") || /^[\d.]+$/.test(host)) return null;
+  if (!host.includes(".") || PRIVATE_SUFFIX.test(host)) return null;
+  return `${url.protocol}//${host}`;
+}
+
+type SiteRow = { id: string; url: string; role: Role; score: string | null; latestRunAt: string | null };
+
+function siteRow(site: SiteRow): Html {
+  const name = site.url.replace("https://", "");
+  // Adding a site starts its first scan, so a site with no finished run is still being scanned.
+  const score = site.score ? blendedScore(JSON.parse(site.score) as LatestScore) : site.latestRunAt ? "Scan failed" : "Scanning";
+  const remove = html`<button type="button" class="quiet" popovertarget="remove-${site.id}" aria-label="Remove ${name}">Remove</button>
+<dialog popover id="remove-${site.id}" aria-labelledby="remove-${site.id}-title"><h2 id="remove-${site.id}-title">Remove ${name} and its results?</h2>
+<form method="post" action="/sites/remove"><input type="hidden" name="site" value="${site.id}"><button>Remove</button></form></dialog>`;
+  return html`<tr><th scope="row">${name}</th><td>${score}</td><td>${site.role === "owner" ? remove : ""}</td></tr>`;
+}
+
+export async function sitesScreen(env: Env, user: User, failed?: { url: string; error: string }): Promise<Response> {
+  const { results } = await env.DB.prepare(
+    `SELECT s.id, s.url, m.role, s.latest_score_json AS score, s.latest_run_at AS latestRunAt
+       FROM memberships m JOIN sites s ON s.id = m.site_id WHERE m.user_id = ?
+        AND (s.removed_at IS NULL OR m.role = 'owner') ORDER BY s.created_at DESC`,
+  )
+    .bind(user.id)
+    .all<SiteRow>();
+  return page(
+    html`<header><h1>Sites</h1><form method="post" action="/sign-out"><button class="quiet">Sign out</button></form></header>
+<main>
+<form class="add" method="post" action="/sites">
+<input name="url" value="${failed?.url ?? ""}" aria-label="Website" placeholder="yourstore.com" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="2048" required autofocus>
+<button>Add site</button>
+</form>
+${errorText(failed?.error)}
+${results.length ? html`<table><thead><tr><th scope="col">Site</th><th scope="col">Score</th><td></td></tr></thead><tbody>${results.map(siteRow)}</tbody></table>` : ""}
+</main>`,
+    failed ? 400 : 200,
+  );
+}
+
+export async function addSite(request: Request, env: Env, user: User): Promise<Response> {
+  const input = await formField(request, "url");
+  const url = siteOrigin(input);
+  if (!url) return sitesScreen(env, user, { url: input, error: "Enter a public website's address." });
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const dayAgo = new Date(Date.now() - DAY_MS).toISOString();
+  // One transaction, and the duplicate check, both limits, and the insert are one statement, so two
+  // submits at once can't both get through.
+  const [, inserted, , listed, kept] = await env.DB.batch<{ n: number }>([
+    // A removed site that still has memberships is waiting for its Owner to retry the removal.
+    env.DB.prepare(
+      `DELETE FROM sites WHERE removed_at IS NOT NULL AND created_at <= ?
+          AND NOT EXISTS (SELECT 1 FROM memberships WHERE site_id = sites.id)`,
+    ).bind(dayAgo),
+    env.DB.prepare(
+      `INSERT INTO sites (id, url, created_at, added_by) SELECT ?1, ?2, ?3, ?4
+        WHERE NOT EXISTS (SELECT 1 FROM memberships m JOIN sites s ON s.id = m.site_id WHERE m.user_id = ?4 AND s.url = ?2)
+          AND (SELECT count(*) FROM sites WHERE added_by = ?4 AND removed_at IS NULL) < ?5
+          AND (SELECT count(*) FROM sites WHERE added_by = ?4 AND created_at > ?6) < ?7`,
+    ).bind(id, url, now, user.id, MAX_SITES, dayAgo, ADDS_PER_DAY),
+    env.DB.prepare(
+      "INSERT INTO memberships (site_id, user_id, role, created_at) SELECT id, ?, 'owner', ? FROM sites WHERE id = ?",
+    ).bind(user.id, now, id),
+    env.DB.prepare(
+      "SELECT count(*) AS n FROM memberships m JOIN sites s ON s.id = m.site_id WHERE m.user_id = ? AND s.url = ?",
+    ).bind(user.id, url),
+    env.DB.prepare("SELECT count(*) AS n FROM sites WHERE added_by = ? AND removed_at IS NULL").bind(user.id),
+  ]);
+  if (inserted!.meta.changes) {
+    try {
+      await (await getAgentByName(env.SITE_AGENT, id)).startAnalysis("signup");
+    } catch (error) {
+      // The site is added either way. If the call never reached the agent, no run exists to fail, so
+      // this is what makes the row say "Scan failed".
+      console.error(`First scan of site ${id} couldn't start:`, error);
+      await env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(new Date().toISOString(), id).run();
+    }
+  } else if (!listed!.results[0]!.n) {
+    const full = kept!.results[0]!.n >= MAX_SITES;
+    return sitesScreen(env, user, {
+      url: input,
+      error: full ? `You have ${MAX_SITES} sites. Remove one to add another.` : "Too many new sites today. Try again tomorrow.",
+    });
+  }
+  return redirect("/");
+}
+
+export async function removeSite(request: Request, env: Env, user: User): Promise<Response> {
+  const id = await formField(request, "site");
+  // Marking the site removed ends everyone's access. The memberships go last, so if the agent fails,
+  // the Owner still sees the site and can remove it again.
+  const marked = await env.DB.prepare(
+    `UPDATE sites SET removed_at = ?1 WHERE id = ?2
+        AND EXISTS (SELECT 1 FROM memberships WHERE site_id = ?2 AND user_id = ?3 AND role = 'owner')`,
+  )
+    .bind(new Date().toISOString(), id, user.id)
+    .run();
+  if (marked.meta.changes) {
+    await (await getAgentByName(env.SITE_AGENT, id)).remove();
+    await env.DB.prepare("DELETE FROM memberships WHERE site_id = ?").bind(id).run();
+  }
+  return redirect("/");
+}

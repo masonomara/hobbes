@@ -2,8 +2,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
+import { hashToken } from "../src/auth";
 import { MIGRATIONS, type SiteAgent } from "../src/site-agent";
-import { addMember, connect, mockMeasure, ownerOfNewSite, seedSite, seedUser, startRun } from "./helpers";
+import { addMember, connect, get, mockMeasure, openSocket, ownerOfNewSite, seedSite, seedUser, startRun } from "./helpers";
 
 describe("agent routing", () => {
   it("returns 404 for any other agent path", async () => {
@@ -22,9 +23,7 @@ describe("agent routing", () => {
 
   it("lets a member's plain GET through without an Origin header", async () => {
     const { siteId, cookie } = await ownerOfNewSite();
-    const res = await exports.default.fetch(
-      new Request(`http://example.com/agents/site-agent/${siteId}`, { headers: { Cookie: cookie } }),
-    );
+    const res = await get(`/agents/site-agent/${siteId}`, cookie);
     expect(res.status).not.toBe(403);
   });
 
@@ -252,5 +251,21 @@ describe("expired sessions", () => {
     expect((await startRun(siteId, owner.cookie)).status).toBe(202);
     expect(await closed).toBe(4001);
     expect(runs).toEqual([null]);
+  });
+});
+
+describe("closeSession", () => {
+  it("closes only the sockets opened by that session, with 4001", async () => {
+    const siteId = await seedSite();
+    const first = await seedUser(`first-${siteId}@example.com`);
+    const second = await seedUser(`second-${siteId}@example.com`);
+    await addMember(siteId, first.userId, "member");
+    await addMember(siteId, second.userId, "member");
+    const firstSocket = await openSocket(siteId, first.cookie);
+    const secondSocket = await openSocket(siteId, second.cookie);
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    await stub.closeSession(await hashToken(first.token));
+    await vi.waitFor(() => expect(firstSocket.code).toBe(4001));
+    expect(secondSocket.code).toBe(0);
   });
 });

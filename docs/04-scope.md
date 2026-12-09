@@ -26,16 +26,18 @@ Delivers: anyone signs up, enters a URL, watches the scan run live, and gets a s
   - Depends on: none · independent
   - Size: S
   - First release: yes
-- [ ] **Sign up and add a site**: email-code and GitHub sign-in, enter a URL, and the Sites screen listing every site the user belongs to with its latest score.
+- [x] **Sign up and add a site**: email-code and GitHub sign-in, enter a URL, and the Sites screen listing every site the user belongs to with its latest score.
   - Depends on: Site foundation
   - Size: M
   - First release: yes
 - [ ] **First scan with live progress**: a Workflow runs the full measurement (two containers, one per device), streams each run as it lands, shows timing-free findings after the first run, and shows the score once all 5 runs finish. Beyond capacity, scans queue with a visible position.
   - *From `08-measurement-container-plan.md` (decided 2026-12-04): this feature also adds the measurement container's Worker binding (`Container` class, `containers` entry in `wrangler.jsonc`, `sleepAfter`, `instance_type`) and the Workflow call. The Measurement container ships the image and its contract only, because adding the binding with nothing using it could break the existing tests.*
+  - *From `14-sign-up-and-add-site-plan.md`: `addSite` already starts the run, so this feature only has to make `measure` work. It writes `sites.latest_score_json` in the `LatestScore` shape (`src/sites.ts`) before the run is marked complete, each number being the average of that category's medians across pages and devices. It does steps 2 and 3 of Private addresses in that plan. Removing a site must also delete its R2 files and stop a running scan. The app can't go public until this ships.*
   - Depends on: Site foundation, Measurement container, Findings catalog
   - Size: M
   - First release: yes
 - [ ] **Scorecard and Findings screens**: Site overview (scorecard, ranges, engine and version, next recommended fix) and Findings (grouped by system, with automated checks passed beside the criteria that need manual review).
+  - *From `14-sign-up-and-add-site-plan.md`: links each row on the Sites screen to its site, and builds pages with `html` and `page` (`src/html.ts`).*
   - Depends on: First scan with live progress, Banned-word check
   - Size: M
   - First release: yes
@@ -172,6 +174,10 @@ Delivers: owners who ask get the `<Hobbes />` script, whose runtime errors feed 
 ## Phase 7: Teams and billing
 Delivers: an owner invites up to about 5 people, picks a plan, and pays; fixes beyond the allowance are metered under one cap the owner can see.
 
+- [ ] **Auth provider**: moves sign-in and sessions to a hosted provider and matches accounts by verified email. Replaces `docs/02-research.md` Q2.
+  - Depends on: Sign up and add a site
+  - Size: M
+  - First release: no
 - [ ] **Team and roles**: invite, remove, and change the role of Owners, Members, and Hobbes operators, with the team cap and every permission enforced on the server.
   - Depends on: Sign up and add a site · independent
   - Size: M

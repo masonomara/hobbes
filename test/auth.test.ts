@@ -1,11 +1,10 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
-import { describe, expect, it } from "vitest";
-import { addMember, seedSite, seedUser } from "./helpers";
-
-const get = (path: string, cookie?: string) =>
-  exports.default.fetch(new Request(`http://example.com${path}`, { headers: cookie ? { Cookie: cookie } : {} }));
+import { describe, expect, it, vi } from "vitest";
+import { currentUser, hashToken, signOut, startSession } from "../src/auth";
+import { SiteAgent } from "../src/site-agent";
+import { addMember, get, openSocket, seedSite, seedUser } from "./helpers";
 
 describe("membership check", () => {
   it("returns 401 with no cookie", async () => {
@@ -109,5 +108,71 @@ describe("response headers", () => {
       expect(res.headers.get("Cache-Control")).toBe("no-store");
       expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
     }
+  });
+});
+
+describe("sessions", () => {
+  it("works with the cookie startSession returns", async () => {
+    const siteId = await seedSite();
+    const { userId } = await seedUser("start@example.com");
+    await addMember(siteId, userId, "owner");
+    const setCookie = await startSession(env, userId);
+    expect(setCookie).toMatch(/^__Host-session=[0-9a-f]{64}; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000$/);
+    const cookie = setCookie.split(";")[0]!;
+    expect((await get(`/api/sites/${siteId}`, cookie)).status).toBe(200);
+    const user = await currentUser(new Request("http://example.com", { headers: { Cookie: cookie } }), env);
+    expect(user).toEqual({ id: userId, email: "start@example.com" });
+  });
+
+  it("drops a malformed token without a D1 read", async () => {
+    const siteId = await seedSite();
+    const prepare = vi.spyOn(env.DB, "prepare");
+    for (const value of ["nope", "A".repeat(64), "a".repeat(63), "a".repeat(65), ""]) {
+      expect((await get(`/api/sites/${siteId}`, `__Host-session=${value}`)).status).toBe(401);
+    }
+    expect(prepare).not.toHaveBeenCalled();
+    prepare.mockRestore();
+  });
+
+  it("signOut ends the session, closes only its socket with 4001, and clears the cookie", async () => {
+    const siteId = await seedSite();
+    const leaving = await seedUser("leaving@example.com");
+    const staying = await seedUser("staying@example.com");
+    await addMember(siteId, leaving.userId, "member");
+    await addMember(siteId, staying.userId, "member");
+
+    const leavingSocket = await openSocket(siteId, leaving.cookie);
+    const stayingSocket = await openSocket(siteId, staying.cookie);
+
+    const res = await signOut(new Request("http://example.com/sign-out", { method: "POST", headers: { Cookie: leaving.cookie } }), env);
+    expect(res.status).toBe(303);
+    expect(res.headers.get("Location")).toBe("/");
+    expect(res.headers.get("Set-Cookie")).toContain("Max-Age=0");
+
+    await vi.waitFor(() => expect(leavingSocket.code).toBe(4001));
+    expect(stayingSocket.code).toBe(0);
+    expect((await get(`/api/sites/${siteId}`, leaving.cookie)).status).toBe(401);
+    expect((await get(`/api/sites/${siteId}`, staying.cookie)).status).toBe(200);
+    const row = await env.DB.prepare("SELECT id FROM sessions WHERE id = ?").bind(await hashToken(leaving.token)).first();
+    expect(row).toBeNull();
+  });
+
+  it("signOut still redirects, clears the cookie, and closes the other sites' sockets when one agent fails", async () => {
+    const [broken, working] = [await seedSite(), await seedSite()];
+    const user = await seedUser("one-agent-down@example.com");
+    await addMember(broken, user.userId, "member");
+    await addMember(working, user.userId, "member");
+    const socket = await openSocket(working, user.cookie);
+
+    const closeSession = SiteAgent.prototype.closeSession;
+    const failing = vi.spyOn(SiteAgent.prototype, "closeSession").mockImplementation(function (this: SiteAgent, id) {
+      if (this.name === broken) throw new Error("agent down");
+      closeSession.call(this, id);
+    });
+    const res = await signOut(new Request("http://example.com/sign-out", { method: "POST", headers: { Cookie: user.cookie } }), env);
+    failing.mockRestore();
+    expect(res.status).toBe(303);
+    expect(res.headers.get("Set-Cookie")).toContain("Max-Age=0");
+    await vi.waitFor(() => expect(socket.code).toBe(4001));
   });
 });
