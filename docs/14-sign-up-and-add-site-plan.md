@@ -983,8 +983,8 @@ If the app ever moves to another domain, `routes`, `APP_ORIGIN`, `EMAIL_FROM`, a
 
 ### Phase 5: Connect and check
 - [x] Routes
-- [ ] Browser check
-- [ ] Hand-off
+- [ ] Browser check (curl flow passed; visual and GitHub steps still need a browser)
+- [x] Hand-off
 
 ## Task cards
 
