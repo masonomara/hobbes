@@ -1,12 +1,12 @@
 import { introspectWorkflow } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { hashToken, type Role } from "../src/auth";
+import { hashToken, newToken, type Role } from "../src/auth";
 
 const now = () => new Date().toISOString();
 
 export async function seedUser(email: string, opts: { expiresAt?: number } = {}) {
   const userId = crypto.randomUUID();
-  const token = crypto.randomUUID();
+  const token = newToken();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)").bind(userId, email, now()),
     env.DB.prepare("INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)").bind(

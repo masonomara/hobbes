@@ -2,6 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
+import { hashToken } from "../src/auth";
 import { MIGRATIONS, type SiteAgent } from "../src/site-agent";
 import { addMember, connect, mockMeasure, ownerOfNewSite, seedSite, seedUser, startRun } from "./helpers";
 
@@ -252,5 +253,30 @@ describe("expired sessions", () => {
     expect((await startRun(siteId, owner.cookie)).status).toBe(202);
     expect(await closed).toBe(4001);
     expect(runs).toEqual([null]);
+  });
+});
+
+describe("closeSession", () => {
+  it("closes only the sockets opened by that session, with 4001", async () => {
+    const siteId = await seedSite();
+    const first = await seedUser(`first-${siteId}@example.com`);
+    const second = await seedUser(`second-${siteId}@example.com`);
+    await addMember(siteId, first.userId, "member");
+    await addMember(siteId, second.userId, "member");
+    const open = async (cookie: string) => {
+      const ws = (await connect(siteId, cookie)).webSocket!;
+      const state = { code: 0 };
+      ws.addEventListener("close", (e) => {
+        state.code = e.code;
+      });
+      ws.accept();
+      return state;
+    };
+    const firstSocket = await open(first.cookie);
+    const secondSocket = await open(second.cookie);
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    await stub.closeSession(await hashToken(first.cookie.split("=")[1]!));
+    await vi.waitFor(() => expect(firstSocket.code).toBe(4001));
+    expect(secondSocket.code).toBe(0);
   });
 });

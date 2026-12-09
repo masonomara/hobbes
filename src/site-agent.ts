@@ -36,9 +36,11 @@ export const MIGRATIONS = [
    )`,
 ];
 
-// Set by the Worker's guard on each agent request: the session's expiry, in epoch milliseconds.
+// Set by the Worker's guard on each agent request: the session's ID (a hash, never the cookie), and
+// its expiry in epoch milliseconds.
+export const SESSION_ID_HEADER = "x-hobbes-session-id";
 export const SESSION_EXPIRES_HEADER = "x-hobbes-session-expires";
-type ConnectionInfo = { sessionExpiresAt: number };
+type ConnectionInfo = { sessionId: string | null; sessionExpiresAt: number };
 
 // Every run will cost a crawl and a container, so each site gets a rolling daily cap.
 // Provisional: the number will vary by plan once billing exists.
@@ -72,7 +74,17 @@ export class SiteAgent extends Agent<Env, SiteState> {
   }
 
   onConnect(connection: Connection<ConnectionInfo>, ctx: ConnectionContext) {
-    connection.setState({ sessionExpiresAt: Number(ctx.request.headers.get(SESSION_EXPIRES_HEADER)) });
+    const { headers } = ctx.request;
+    connection.setState({
+      sessionId: headers.get(SESSION_ID_HEADER),
+      sessionExpiresAt: Number(headers.get(SESSION_EXPIRES_HEADER)),
+    });
+  }
+
+  closeSession(sessionId: string) {
+    for (const connection of this.getConnections<ConnectionInfo>()) {
+      if (connection.state?.sessionId === sessionId) connection.close(4001, "Signed out");
+    }
   }
 
   // Access is checked once, at connect, so a socket whose session has since expired is closed

@@ -1,6 +1,6 @@
 import { getAgentByName, routeAgentRequest } from "agents";
 import { checkOrigin, requireMember } from "./auth";
-import { SESSION_EXPIRES_HEADER } from "./site-agent";
+import { SESSION_EXPIRES_HEADER, SESSION_ID_HEADER } from "./site-agent";
 
 export { AnalysisWorkflow } from "./analysis-workflow";
 export { SiteAgent } from "./site-agent";
@@ -15,8 +15,9 @@ async function guardAgent(request: Request, env: Env, siteId: string): Promise<R
   if (denied) return denied;
   const member = await requireMember(request, env, siteId);
   if (member instanceof Response) return member;
-  // Overwritten on every request, so a client can't choose its own expiry.
+  // Overwritten on every request, so a client can't choose its own session or expiry.
   const forwarded = new Request(request);
+  forwarded.headers.set(SESSION_ID_HEADER, member.sessionId);
   forwarded.headers.set(SESSION_EXPIRES_HEADER, String(member.expiresAt));
   return forwarded;
 }

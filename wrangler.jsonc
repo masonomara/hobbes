@@ -5,6 +5,9 @@
 	"compatibility_flags": [
 		"nodejs_compat"
 	],
+	"assets": {
+		"directory": "./public"
+	},
 	"vars": {
 		"APP_ORIGIN": "https://hobbes.mason-omara.workers.dev"
 	},

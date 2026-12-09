@@ -962,11 +962,11 @@ If the app ever moves to another domain, `routes`, `APP_ORIGIN`, `EMAIL_FROM`, a
 ## Checklist
 
 ### Phase 1: Pages and sessions
-- [ ] HTML and page helper
-- [ ] Stylesheet
-- [ ] Create and read sessions
-- [ ] Close a session's sockets
-- [ ] Sign out
+- [x] HTML and page helper
+- [x] Stylesheet
+- [x] Create and read sessions
+- [x] Close a session's sockets
+- [x] Sign out
 
 ### Phase 2: Email codes
 - [ ] Settings
