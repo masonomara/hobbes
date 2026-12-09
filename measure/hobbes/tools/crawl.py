@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """
-crawl.py — whole-site SiteOne crawl. Emits scorecard Section F (site-wide
-grades + counts). The per-URL detail feeds the findings doc.
+crawl.py — whole-site SiteOne crawl into raw/crawl.json. The counts and the
+per-URL detail feed the findings catalog (evaluation.py).
 
-Covers what the golden-path tools can't: every URL on the site. Section F holds
-SiteOne's 0–10 quality grades plus site-wide counts — broken links, redirects,
-missing/duplicate titles, missing meta descriptions, multiple/skipped headings,
-missing alt/aria/roles/lang, invalid/duplicate SVGs, and the security headers.
+Covers what the golden-path tools can't: every URL on the site.
 
 DRIVEN BY THE SITEMAP, for a reproducible page set. Earlier cycles seeded a
 link-discovery crawl from the homepage with a hard URL cap. The sample wandered
@@ -16,18 +13,6 @@ the sitemap to the authoritative page list (SiteOne does NOT recurse a nested
 sitemap *index*, so we expand it here), serve it as one flat sitemap on localhost,
 and crawl exactly that set: pinned with --include-regex, gentle pace so 429s stay
 near zero, no truncation. Same sitemap → same pages → comparable numbers.
-
-Mirrors psi.py / seo.py: gentle live crawl, a cached crawl.json, and the same
-capture/render split. capture() crawls into raw/crawl.json. scorecard_section()
-renders §F straight from that JSON. main() does both. baseline.py calls the same
-two, so the digest and a standalone run share one renderer.
-
-USAGE:
-  python3 hobbes/tools/crawl.py            # reuse cached crawl.json if present
-  python3 hobbes/tools/crawl.py --fresh    # re-crawl (stratified sitemap sample)
-  python3 hobbes/tools/crawl.py --full     # crawl the entire sitemap (slow — occasional audit)
-  python3 hobbes/tools/crawl.py --out PATH # also write the digest to PATH
-  python3 hobbes/tools/crawl.py --run-dir DIR # cycle folder (raw/crawl.json)
 """
 
 import html
@@ -44,9 +29,6 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-TOOLS = Path(__file__).resolve().parent
-HOBBES = TOOLS.parent
-sys.path.insert(0, str(TOOLS))
 import config
 from psi import DEFAULT_URLS  # single source of truth for the site
 
@@ -69,7 +51,7 @@ LIMITS = ["--max-reqs-per-sec=1", "--workers=1", "--timeout=15",
 # template-driven, so a slice reveals the same template-level issues (missing
 # description, heading order, missing alt) as the whole would, without hammering
 # the host past its throttle. With no sample_path set, every page is crawled.
-# --full overrides this and crawls the entire sitemap (slow, for an occasional
+# full=True overrides this and crawls the entire sitemap (slow, for an occasional
 # complete audit). The sample is deterministic, so the page set — and the counts —
 # are identical every cycle.
 SAMPLE_SIZE = 100   # how many of the high-volume page type to keep when subsampling
@@ -78,7 +60,7 @@ SAMPLE_SIZE = 100   # how many of the high-volume page type to keep when subsamp
 def select_pages(pages, full):
     """Choose the crawl set from the full sitemap. Returns (chosen, note).
     Subsamples the one high-volume page type named by [cycle].sample_path. With no
-    sample_path set (or --full), takes every page."""
+    sample_path set (or full=True), takes every page."""
     pat = config.sample_path()
     if full or not pat:
         return pages, "full sitemap" if full else "all pages (no sample_path set)"
@@ -92,18 +74,6 @@ def select_pages(pages, full):
     chosen = sorted(set(other) | set(sample))
     note = f"all {len(other)} other + {len(sample)}/{len(bucket)} '{pat}' sampled"
     return chosen, note
-
-
-def resolve_run_dir(args):
-    """Per-cycle output folder: hobbes/cycle/<date>-<letter>/. crawl.json lives in
-    raw/. baseline.py passes --run-dir so psi/seo/crawl share one cycle folder.
-    Standalone attaches to the latest cycle (or a fresh one)."""
-    if "--run-dir" in args:
-        d = Path(args[args.index("--run-dir") + 1])
-    else:
-        d = config.default_run_dir(HOBBES / "cycle")
-    (d / "raw").mkdir(parents=True, exist_ok=True)
-    return d
 
 
 def site_root():
@@ -242,8 +212,7 @@ def run_crawl(fresh, cache, full=False):
     httpd, seed = serve_flat_sitemap(pages)
     print(f"… crawling {len(pages)} pages (1 req/s, 1 worker, images off) — be patient",
           file=sys.stderr, flush=True)
-    # Two durable outputs in raw/: the JSON (scorecard §F + the metrics the review
-    # diffs) and the HTML report. The JSON drops all per-analysis detail, so we ALSO
+    # Two durable outputs in raw/: the JSON and the HTML report. The JSON drops all per-analysis detail, so we ALSO
     # emit the HTML report — the only place SiteOne writes the offending element,
     # its occurrence count, and the affected URLs — and parse it into _detail below.
     # The default tmp/ text dump stays off. Seed from the localhost flat sitemap.
@@ -275,19 +244,17 @@ def run_crawl(fresh, cache, full=False):
     except Exception as e:                   # detail is a bonus — never sink the crawl
         print(f"  ⚠ could not parse HTML report detail ({e})", file=sys.stderr, flush=True)
         data["_detail"] = {}
-    data["_sitemapPages"] = len(sitemap)     # carried into coverage reporting
+    data["_sitemapPages"] = len(sitemap)
     data["_sampledPages"] = len(pages)
     data["_sampleNote"] = sample_note
-    data["_full"] = full                     # so scorecard_section() can label §F from raw/
+    data["_full"] = full
     cache.write_text(json.dumps(data))
     print(f"  ✓ crawl complete · {cache.name}", file=sys.stderr, flush=True)
     return data
 
 
 def capture(raw, fresh, full):
-    """Crawl the whole site into raw/crawl.json (or reuse the cache). Network
-    side-effects only. §F is rendered from the JSON by scorecard_section(), so
-    baseline.py captures once then renders the same way crawl.py does standalone."""
+    """Crawl the whole site into raw/crawl.json (or reuse the cache)."""
     return run_crawl(fresh, raw / "crawl.json", full)
 
 
@@ -376,16 +343,10 @@ def detail_rows(data, *, analysis=None, domain=None):
     return rows
 
 
-def quality_scores(data):
-    """SiteOne's weighted 0–10 grades, keyed by category name."""
-    cats = ((data.get("qualityScores") or {}).get("categories")) or []
-    return {c.get("name"): c.get("score") for c in cats}
-
-
 def rollup_texts(data):
     """Every headline line SiteOne computed — summary items + quality-score
     deduction reasons. Page-level counts ('52 page(s) with …') live ONLY here,
-    not in the per-URL tables, so the scorecard reads them from this rollup."""
+    not in the per-URL tables, so findings read them from this rollup."""
     texts = [i.get("text", "") for i in ((data.get("summary") or {}).get("items") or [])]
     for c in ((data.get("qualityScores") or {}).get("categories")) or []:
         for d in (c.get("deductions") or []):
@@ -412,212 +373,3 @@ def header_set(tables, name):
         if (r.get("header") or "").lower() == name.lower():
             return int(r.get("critical") or 0) == 0 and int(r.get("warning") or 0) == 0
     return True
-
-
-def coverage_line(data, html_pages):
-    """One honest line on what the crawl actually reached, so a partial run can't
-    pass for the whole site. The default crawl SAMPLES the sitemap, so a gap below
-    the full count is intentional. But analysing fewer pages than we *chose* to
-    crawl, or any 429, is a real shortfall and is flagged."""
-    sm = data.get("_sitemapPages")
-    sampled = data.get("_sampledPages") or sm
-    note = data.get("_sampleNote")
-    stats = data.get("stats", {}) or {}
-    cbs = {str(k): int(v) for k, v in (stats.get("countByStatus") or {}).items()}
-    throttled = cbs.get("429", 0)
-    parts = [f"{html_pages} HTML pages analysed"]
-    if sampled and sm and sampled < sm:
-        parts.append(f"of {sampled} sampled ({note}) — sitemap has {sm}")
-    elif sm:
-        parts.append(f"of {sm} in sitemap (full)")
-    shortfall = sampled and html_pages < sampled
-    if shortfall:
-        parts.append(f"⚠ {sampled - html_pages} chosen page(s) NOT reached")
-    if throttled:
-        parts.append(f"⚠ {throttled} request(s) throttled (429)")
-    non2xx = sorted(c for c in cbs if not c.startswith("2"))
-    if non2xx:
-        parts.append("responses: " + ", ".join(f"{c}×{cbs[c]}" for c in non2xx))
-    return " · ".join(parts), (throttled > 0 or shortfall)
-
-
-def _site_counts(data):
-    """The site-wide count rows as an ordered {label: int}, plus the analysed page
-    count — computed in ONE place so Section F (rendered below) and metrics() (the
-    numbers the review diffs) can't disagree. The per-URL tables give broken/redirect/
-    title/description counts. The page-level counts ('52 page(s) with …') come from
-    SiteOne's own rollup (rollup_texts), which the per-URL tables don't carry."""
-    tables = data.get("tables", {})
-    texts = rollup_texts(data)
-    seo = table_rows(tables, "seo")
-    n = len(seo)
-    missing_title = [r for r in seo if not (r.get("title") or "").strip()]
-    missing_desc = [r for r in seo if not (r.get("description") or "").strip()]
-    dup_title = [r for r in table_rows(tables, "non-unique-titles") if (r.get("title") or "").strip()]
-    invalid_html = count_for(texts, "invalid html")
-    counts = {
-        "Broken links (4xx)": len(table_rows(tables, "404")),
-        "Redirects": len(table_rows(tables, "redirects")),
-        "Missing titles": len(missing_title),
-        "Duplicate titles": len(dup_title),
-        "Missing meta descriptions": len(missing_desc),
-        "Pages with multiple H1": count_for(texts, "multiple <h1>"),
-        "Pages with skipped heading levels": count_for(texts, "skipped heading"),
-        "Pages missing image alt": count_for(texts, "without image alt"),
-        "Pages missing aria-labels": count_for(texts, "without aria"),
-        "Pages missing roles": count_for(texts, "without role"),
-        "Pages missing html lang": count_for(texts, "missing html lang") or count_for(texts, "without html lang"),
-        "Pages with invalid inline SVG": count_for(texts, "invalid inline svg"),
-        "Pages with duplicate inline SVG": count_for(texts, "duplicated inline svg"),
-        "Pages with non-clickable phone numbers": count_for(texts, "non-clickable"),
-        "Valid HTML": n - invalid_html,
-    }
-    return counts, n
-
-
-def metrics(raw):
-    """The structured §F numbers the post-publish review diffs: {'counts': {label: int},
-    'crawl_pages': n}. Same source as scorecard_section (via _site_counts), so the
-    review diffs a JSON sidecar that can't disagree with the rendered scorecard."""
-    data = json.loads((raw / "crawl.json").read_text())
-    counts, n = _site_counts(data)
-    return {"counts": counts, "crawl_pages": n}
-
-
-def scorecard_section(raw):
-    """Scorecard Section F (site-wide grades + counts), rendered from
-    raw/crawl.json — the exact block baseline.py drops into the digest and crawl.py
-    prints under its standalone header. One renderer, two callers."""
-    data = json.loads((raw / "crawl.json").read_text())
-    full = bool(data.get("_full"))
-    tables = data.get("tables", {})
-    qs = quality_scores(data)
-    texts = rollup_texts(data)
-    cnts, n = _site_counts(data)
-    no_brotli = count_for(texts, "brotli")
-    tls_ok = any("certificate is valid" in t.lower() for t in texts) or site_root().startswith("https")
-
-    def p(ok):
-        return "✓" if ok else "✗"
-
-    def qsv(name):
-        s = qs.get(name)
-        return f"{s:.1f}" if isinstance(s, (int, float)) else "—"
-
-    def crow(label):   # a count row whose pass mark is simply "zero is clean"
-        return f"| {label} | {cnts[label]} | {p(cnts[label] == 0)} |"
-
-    L = [
-        f"## F. Site-wide ({'whole-site' if full else 'sitemap sample'} crawl — {n} pages)",
-        "",
-        "| SiteOne quality score (0–10) | Value |",
-        "|---|---|",
-        f"| Performance | {qsv('Performance')} |",
-        f"| SEO | {qsv('SEO')} |",
-        f"| Security | {qsv('Security')} |",
-        f"| Accessibility | {qsv('Accessibility')} |",
-        f"| Best practices | {qsv('Best Practices')} |",
-        "",
-        "| SEO / structure | Count | Pass |",
-        "|---|---|---|",
-        crow("Broken links (4xx)"),
-        crow("Redirects"),
-        crow("Missing titles"),
-        crow("Duplicate titles"),
-        crow("Missing meta descriptions"),
-        crow("Pages with multiple H1"),
-        crow("Pages with skipped heading levels"),
-        "",
-        "| Accessibility | Count | Pass |",
-        "|---|---|---|",
-        crow("Pages missing image alt"),
-        crow("Pages missing aria-labels"),
-        crow("Pages missing roles"),
-        crow("Pages missing html lang"),
-        "",
-        "| Best practices | Count | Pass |",
-        "|---|---|---|",
-        crow("Pages with invalid inline SVG"),
-        crow("Pages with duplicate inline SVG"),
-        crow("Pages with non-clickable phone numbers"),
-        f"| Valid HTML | {cnts['Valid HTML']} | {p(cnts['Valid HTML'] == n)} |",
-        "",
-        "| Security | Pass |",
-        "|---|---|",
-        f"| HSTS header | {p(header_set(tables, 'Strict-Transport-Security'))} |",
-        f"| Content-Security-Policy | {p(header_set(tables, 'Content-Security-Policy'))} |",
-        f"| Referrer-Policy | {p(header_set(tables, 'Referrer-Policy'))} |",
-        f"| Permissions-Policy | {p(header_set(tables, 'Permissions-Policy'))} |",
-        f"| Brotli compression | {p(no_brotli == 0)} |",
-        f"| HTTPS / valid TLS cert | {p(tls_ok)} |",
-    ]
-    return "\n".join(L).rstrip()
-
-
-def main():
-    args = sys.argv[1:]
-    fresh = "--fresh" in args
-    full = "--full" in args
-    rd = resolve_run_dir(args)
-    raw = rd / "raw"
-    out = None                                    # no default file. --out opts in
-    if "--out" in args:
-        out = Path(args[args.index("--out") + 1])
-
-    data = capture(raw, fresh, full)
-    tables = data.get("tables", {})
-    seo = table_rows(tables, "seo")
-    n = len(seo)
-    broken = table_rows(tables, "404")
-    redirects = table_rows(tables, "redirects")
-    missing_title = [r for r in seo if not (r.get("title") or "").strip()]
-    missing_desc = [r for r in seo if not (r.get("description") or "").strip()]
-    dup_title = [r for r in table_rows(tables, "non-unique-titles") if (r.get("title") or "").strip()]
-
-    def path(r):
-        return r.get("urlPathAndQuery") or "/"
-
-    def detail(items, render):
-        return [f"- {render(r)}" for r in items] or ["- (none)"]
-
-    cov, partial = coverage_line(data, n)
-    if partial:
-        print(f"  ⚠ coverage: {cov}", file=sys.stderr, flush=True)
-    stamp = config.stamp()
-    L = [
-        f"# Crawl results — {stamp}",
-        "",
-        "Captured by `hobbes/tools/crawl.py` (SiteOne, sitemap-driven whole-site crawl).",
-        "The Section F block below feeds the scorecard; the detail feeds **findings**.",
-        "",
-        f"Site: {site_root()}",
-        f"**Coverage:** {cov}",
-        "",
-        scorecard_section(raw),
-        "",
-        "## Detail — for findings",
-        "",
-        "### Broken links (4xx/5xx)",
-        *detail(broken, lambda r: f"{r.get('url')} ({r.get('statusCode')})"),
-        "",
-        "### Redirects",
-        *detail(redirects, lambda r: f"{r.get('url')} → {r.get('targetUrl')} ({r.get('statusCode')})"),
-        "",
-        "### Missing titles",
-        *detail(missing_title, path),
-        "",
-        "### Duplicate titles",
-        *detail(dup_title, lambda r: f"\"{r.get('title')}\" ×{r.get('count')}"),
-        "",
-        "### Missing meta descriptions",
-        *detail(missing_desc, path),
-    ]
-    report = "\n".join(L) + "\n"
-    print(report)                                 # stdout — human-readable standalone digest
-    if out:                                        # --out only. no default per-tool file
-        out.write_text(report)
-        print(f"→ written to {out}", file=sys.stderr)
-
-
-if __name__ == "__main__":
-    main()

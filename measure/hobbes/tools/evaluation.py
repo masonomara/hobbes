@@ -179,6 +179,27 @@ def detail_evidence(rows, cap=6):
     return ev
 
 
+def node_evidence(nodes, raw_glob):
+    """The first three nodes as selector + snippet lines, then +N for the rest."""
+    ev = []
+    for sel, snip in nodes[:3]:
+        ev.append(f"`{trunc(sel, 100)}`")
+        if snip:
+            ev.append(f"  ↳ {trunc(snip, 120)}")
+    if len(nodes) > 3:
+        ev.append(f"(+{len(nodes) - 3} more node(s) — see {raw_glob})")
+    return ev
+
+
+def heading_tree(levels):
+    return " → ".join(f"h{lv}" for lv in levels[:12]) + ("…" if len(levels) > 12 else "")
+
+
+def flagged(r):
+    """A SiteOne count-table row's critical + warning total."""
+    return int(r.get("critical") or 0) + int(r.get("warning") or 0)
+
+
 def pages():
     """DEFAULT_URLS with each repeated label made unique, as psi.ranges does, so pages that
     share a label (two /products/... URLs without labels) don't overwrite each other."""
@@ -300,13 +321,7 @@ def a11y_findings(psi, crawl):
             rule, (e["title"] or rule, "Failing axe-core accessibility check.")
         )
         nodes = sorted(e["nodes"].items())
-        ev = []
-        for sel, snip in nodes[:3]:
-            ev.append(f"`{trunc(sel, 100)}`")
-            if snip:
-                ev.append(f"  ↳ {trunc(snip, 120)}")
-        if len(nodes) > 3:
-            ev.append(f"(+{len(nodes) - 3} more node(s) — see raw/*.psi.json)")
+        ev = node_evidence(nodes, "raw/*.psi.json")
         out.append(
             F(
                 f"{rule} — {len(nodes)} node(s)",
@@ -364,14 +379,10 @@ def a11y_findings(psi, crawl):
     else:
         # fallback for an old cache crawled before the HTML report was parsed:
         # the blunt per-analysis counts from the JSON table.
-        acc = [
-            r
-            for r in table_rows(tables, "accessibility")
-            if int(r.get("critical") or 0) + int(r.get("warning") or 0) > 0
-        ]
+        acc = [r for r in table_rows(tables, "accessibility") if flagged(r) > 0]
         if acc:
-            acc.sort(key=lambda r: -(int(r.get("critical") or 0) + int(r.get("warning") or 0)))
-            total = sum(int(r.get("critical") or 0) + int(r.get("warning") or 0) for r in acc)
+            acc.sort(key=lambda r: -flagged(r))
+            total = sum(flagged(r) for r in acc)
             out.append(
                 F(
                     "Sitewide a11y prevalence",
@@ -426,13 +437,7 @@ def axe_findings(axe, psi):
         e = agg[rule]
         what, why = A11Y_KNOW.get(rule, (e["help"] or rule, e["desc"] or "Failing axe-core accessibility check."))
         nodes = sorted(e["nodes"].items())
-        ev = []
-        for sel, snip in nodes[:3]:
-            ev.append(f"`{trunc(sel, 100)}`")
-            if snip:
-                ev.append(f"  ↳ {trunc(snip, 120)}")
-        if len(nodes) > 3:
-            ev.append(f"(+{len(nodes) - 3} more node(s) — see raw/*.axe.json)")
+        ev = node_evidence(nodes, "raw/*.axe.json")
         out.append(
             F(
                 f"{rule} — {len(nodes)} node(s)",
@@ -478,7 +483,7 @@ def seo_findings(seo_html, crawl):
                 f"{len(miss_desc)} of {n} sitewide; golden: {', '.join(g_desc) or 'none'}",
                 ", ".join(g_desc),
                 f"{len(miss_desc)} / {n}",
-                [p for p in miss_desc] or ["(none sitewide)"],
+                miss_desc or ["(none sitewide)"],
                 key="seo/description-missing",
             )
         )
@@ -500,19 +505,13 @@ def seo_findings(seo_html, crawl):
     ev = []
     for lbl, p in parsed.items():
         if p.h1 != 1 or not head_ok(p.headings):
-            tree = " → ".join(f"h{lv}" for lv in p.headings[:12]) + (
-                "…" if len(p.headings) > 12 else ""
-            )
             ev.append(
-                f"golden {lbl}: {p.h1} h1, order {'ok' if head_ok(p.headings) else 'BROKEN'} — {tree}"
+                f"golden {lbl}: {p.h1} h1, order {'ok' if head_ok(p.headings) else 'BROKEN'} — {heading_tree(p.headings)}"
             )
     for r in head_rows[:8]:
         levels = re.findall(r"<h([1-6])", r.get("headings") or "")
-        tree = " → ".join(f"h{lv}" for lv in levels[:12]) + (
-            "…" if len(levels) > 12 else ""
-        )
         ev.append(
-            f"{r.get('urlPathAndQuery')}: {r.get('headingsErrorsCount')} error(s) — {tree}"
+            f"{r.get('urlPathAndQuery')}: {r.get('headingsErrorsCount')} error(s) — {heading_tree(levels)}"
         )
     if len(head_rows) > 8:
         ev.append(f"(+{len(head_rows) - 8} more page(s) with heading errors)")
@@ -962,7 +961,7 @@ def sec_findings(crawl):
         )
     # CORS wildcard, if flagged
     cors = recs.get("Access-Control-Allow-Origin")
-    if cors and (int(cors.get("critical") or 0) + int(cors.get("warning") or 0)) > 0:
+    if cors and flagged(cors) > 0:
         out.append(
             F(
                 "Access-Control-Allow-Origin: *",
@@ -1033,7 +1032,7 @@ def bp_findings(psi, crawl):
             ev.append(f"(+{len(e['items']) - 4} more)")
         out.append(
             F(
-                f"{aid}",
+                aid,
                 what,
                 why,
                 f"PSI Lighthouse · best-practices · `{aid}`",
@@ -1069,11 +1068,9 @@ def bp_findings(psi, crawl):
         r
         for r in table_rows(tables, "best-practices")
         if (r.get("analysisName") not in BP_CRAWL_SKIP)
-        and int(r.get("critical") or 0) + int(r.get("warning") or 0) > 0
+        and flagged(r) > 0
     ]
-    bp_rows.sort(
-        key=lambda r: -(int(r.get("critical") or 0) + int(r.get("warning") or 0))
-    )
+    bp_rows.sort(key=lambda r: -flagged(r))
     for r in bp_rows:
         name = r.get("analysisName") or "best-practice issue"
         crit, warn = int(r.get("critical") or 0), int(r.get("warning") or 0)
@@ -1132,11 +1129,11 @@ def render_finding(fid, f):
 
 
 DOMAINS = [
-    ("A11Y", "Accessibility", ""),
-    ("SEO", "SEO & discoverability", ""),
-    ("PERF", "Performance", ""),
-    ("SEC", "Security", ""),
-    ("BP", "Best practices / structure", ""),
+    ("A11Y", "Accessibility"),
+    ("SEO", "SEO & discoverability"),
+    ("PERF", "Performance"),
+    ("SEC", "Security"),
+    ("BP", "Best practices / structure"),
 ]
 
 
@@ -1157,9 +1154,9 @@ def render(sections, name):
         "Numbers and scorecard in `01-baseline.md`; the fix, effort, and impact are the **plan's** job, not this file's. "
         "See `hobbes/templates/02-evaluation-template.md`.",
     ]
-    for key, name, note in DOMAINS:
+    for key, name in DOMAINS:
         items = sections[key]
-        L += ["", f"## {key} — {name}" + (f"  ({note})" if note else "")]
+        L += ["", f"## {key} — {name}"]
         if not items:
             L += ["", "— all checks pass."]
             continue
@@ -1189,7 +1186,7 @@ def as_json(sections):
              "system": system_for(f["key"], d),
              **{k: f[k] for k in ("title", "what", "why", "source", "target",
                                   "measured", "golden", "site", "evidence")}}
-            for d, _, _ in DOMAINS for i, f in enumerate(sections[d], 1)
+            for d, _ in DOMAINS for i, f in enumerate(sections[d], 1)
         ],
     }
 
