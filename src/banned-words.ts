@@ -1,12 +1,14 @@
 // Words Hobbes never uses (docs/01-goal.md, Business Rules). Matching is loose on purpose, with no
 // exemption for quotes or code: a false alarm is better than a miss.
 const GAP = String.raw`[^\p{L}\p{N}]*`; // any spacing, dash, or markup between two words
+const FEW_WORDS = String.raw`(?:[^\p{L}]+\p{L}+){0,3}?[^\p{L}]*`; // up to three words between two others
 const BANNED = new RegExp(
   `(?:${[
     "complian", // compliant, compliance, noncompliant
     "guarantee",
     `ada${GAP}proof`,
-    String.raw`wcag(?:[^\p{L}]|a)*certif`, // also "WCAG 2.2 AA certified"
+    `wcag${FEW_WORDS}certif`, // also "WCAG 2.2 Level AA certified"
+    String.raw`certif\p{L}*${FEW_WORDS}wcag`, // "certified to WCAG 2.2 AA"
     `lawsuit${GAP}protect`,
     `legally${GAP}safe`,
   ].join("|")})\\p{L}*`,
