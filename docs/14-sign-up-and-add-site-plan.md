@@ -4,21 +4,23 @@ Feature: **Sign up and add a site** (`docs/04-scope.md`, Phase 1): "email-code a
 
 Written 2026-12-09 from `docs/01-goal.md`, `docs/04-scope.md`, `docs/07-security-review.md`, and the code in `src/`, `test/`, and `migrations/`. I built a throwaway draft outside the repo to test the approach. It type-checked, its tests and the existing ones passed (107), and it ran under `wrangler dev`. The code below comes from that draft, which is deleted. Real GitHub sign-in and real email delivery are untested, because both need accounts only you can set up.
 
+[NOTE: I want this to be as perfect as linear’s website or apple notes. Simple purpose, simple design, simple architecture, simple implementation.  Every decision should elevate the user experience (UX), the developer experience (DX), and agent experience (AX) at once, without breaking anything]
+
 ## Decisions for you
 
 Each has a default, and the plan uses it. Add a `NOTE:` to change one.
 
-1. **The UI is HTML rendered by the Worker, with no React and no client JavaScript.** This sets the pattern for every later screen, so it's the one to check first. See Approach.
-2. **The sending domain is open.** Cloudflare Email Service only sends from a domain on Cloudflare DNS. `hobbes.com` uses Namecheap's nameservers today (checked 2026-12-09). Do you own it, and can it move to Cloudflare DNS? If not, name another domain. This blocks real email, not the build.
-3. **"Latest score" is four numbers**: performance, accessibility, best practices, SEO. One blended number would need a formula nobody has decided.
-4. **Adding a site doesn't start a scan yet.** `measure` always fails today (`src/analysis-workflow.ts:13`), so every new site would show a failure. *First scan with live progress* adds the call.
+1. **The UI is HTML rendered by the Worker, with no React and no client JavaScript.** This sets the pattern for every later screen, so it's the one to check first. See Approach. [NOTE: I would prefer to use Next if it isnt a huge lift]
+2. **The sending domain is open.** Cloudflare Email Service only sends from a domain on Cloudflare DNS. `hobbes.com` uses Namecheap's nameservers today (checked 2026-12-09). Do you own it, and can it move to Cloudflare DNS? If not, name another domain. This blocks real email, not the build. [NOTE: I need another domain, how does "hobbesaudit.com or hobbescheck.com sound? any other suggestions?]
+3. **"Latest score" is four numbers**: performance, accessibility, best practices, SEO. One blended number would need a formula nobody has decided. [NOTE: I like the blended score idea, jsut make the formula yourself]
+4. **Adding a site doesn't start a scan yet.** `measure` always fails today (`src/analysis-workflow.ts:13`), so every new site would show a failure. *First scan with live progress* adds the call. [NOTE: fix this]
 
 ## What exists today
 
-- `src/auth.ts` checks sessions and membership, but nothing creates a session. Tests insert them (`test/helpers.ts`).
-- D1 has `users` (with `github_user_id`), `sessions`, `sites` (with `latest_score_json`, which nothing reads or writes), and `memberships` (`migrations/0001_init.sql`, `0002_session_expiry_ms.sql`).
+- `src/auth.ts` checks sessions and membership, but nothing creates a session. Tests insert them (`test/helpers.ts`). [NOTE: correct]
+- D1 has `users` (with `github_user_id`), `sessions`, `sites` (with `latest_score_json`, which nothing reads or writes), and `memberships` (`migrations/0001_init.sql`, `0002_session_expiry_ms.sql`). [NOTE: feel free to edit d1 freely]
 - `src/index.ts` has three routes, all for a known site. There is no page, no stylesheet, and no email.
-- Earlier docs left four jobs for this feature:
+- Earlier docs left four jobs for this feature: [NOTE: correct, do all these jobs]
   - Drop malformed session tokens before they cost a D1 read (`docs/07-security-review.md`, item 2).
   - Close a signed-out session's open sockets (same doc, item 3).
   - Reject private and loopback URLs when a site is added (`docs/08-measurement-container-plan.md`, Risks).
@@ -30,9 +32,9 @@ Each has a default, and the plan uses it. Add a `NOTE:` to change one.
 
 | Path | Shows |
 | --- | --- |
-| `GET /`, signed out | Email field, **Continue**, **Continue with GitHub** |
-| `GET /sign-in/code` | "Enter the code sent to you@shop.com", code field, **Continue**, "Start over" |
-| `GET /`, signed in | **Sites**: a URL field with **Add site**, then the table of sites, newest first, and **Sign out** |
+| `GET /`, signed out | Email field, **Continue**, **Continue with GitHub** [NOTE: add a quickly built "minimalist digital retro-techno-ASCII tiger aesthetic" marketing one-pager with sign in, I think the email field, continuek and continue with github shoudl be a modal triggered by a button in the header and the hero section] |
+| `GET /sign-in/code` | "Enter the code sent to you@shop.com", code field, **Continue**, "Start over" [NOTE: that works] |
+| `GET /`, signed in | **Sites**: a URL field with **Add site**, then the table of sites, newest first, and **Sign out** [NOTE: that works] |
 
 Signing up and signing in are the same action. A new user goes from email, to code, to a focused URL field. An error shows next to the field and keeps what was typed. There are no taglines or helper text (Experience Principles). On a phone, each site's name sits on its own line above its scores.
 
@@ -45,6 +47,8 @@ Signing up and signing in are the same action. A new user goes from email, to co
 
 A small `html` template tag escapes every value. CSS is one static file in `public/`, served without running the Worker.
 
+[NOTE: I would like to consider Next.js but ultimaitely if its too much overhead its nfine to not do next.js, your call]
+
 ### Email codes
 
 `POST /sign-in` makes a 6-digit code and a random browser token. The token goes into a 10-minute cookie. D1 stores only hashes of the token and of the token plus the code.
@@ -54,7 +58,7 @@ A small `html` template tag escapes every value. CSS is one static file in `publ
 - **Limits, all enforced on the server**: 10 minutes, 5 tries per code, 10 codes per address per day, and 10 code requests a minute per IP. That allows at most 50 guesses a day at one address, a 1 in 20,000 chance per day.
 - **A code works once.** Checks and updates share one SQL statement, so parallel requests can't get around them.
 
-Email goes through Cloudflare Email Service, a binding on the Worker. It needs the Workers Paid plan: 3,000 emails a month included, then $0.35 per 1,000 ([pricing](https://developers.cloudflare.com/email-service/platform/pricing/)). `wrangler dev` prints the email instead of sending it.
+Email goes through Cloudflare Email Service, a binding on the Worker. It needs the Workers Paid plan: 3,000 emails a month included, then $0.35 per 1,000 ([pricing](https://developers.cloudflare.com/email-service/platform/pricing/)). `wrangler dev` prints the email instead of sending it. [NOTE: im open to using resend for emails if its cheaper and not too much overhead]
 
 ### GitHub
 
@@ -74,13 +78,13 @@ Hobbes keeps only the origin: `Hazel-Shop.com/a?b` becomes `https://hazel-shop.c
 
 ## Alternatives rejected
 
-- **React with Vite.** It adds a build, a client bundle, a JSON API per screen, and a second test setup for two forms and a table. Revisit if a screen needs heavy interaction, such as UX Swarm's step replay.
+- **React with Vite.** It adds a build, a client bundle, a JSON API per screen, and a second test setup for two forms and a table. Revisit if a screen needs heavy interaction, such as UX Swarm's step replay. [NOTE: why this over next.js? I'm open to react with vite honestlyand the admin screen will eventually be more interacion-rich, but for this pahse if html is simpler thats fine]
 - **Hono.** Its JSX would replace the 15-line `html` tag, and its router a `switch`. Not worth a dependency yet.
-- **An auth library or hosted auth.** Hobbes already owns its tables and session check, and `docs/02-research.md` Q2 chose no auth provider.
+- **An auth library or hosted auth.** Hobbes already owns its tables and session check, and `docs/02-research.md` Q2 chose no auth provider. [NOTE: we shoudl definitely have an auth provider, i dont want to be in charge of that, but we can do it at a later stage for the sake of standign this up]
 - **Magic links.** Mail scanners open links and use them up, and a link can open in the wrong browser.
 - **Resend or Postmark.** Another vendor and API key for what a Cloudflare binding does. They're the fallback if Email Service won't work with your domain.
 - **8-digit codes.** Harder to type, and the limits already make 6 digits safe enough.
-- **Letting a visitor scan a URL before signing up.** The goal's flow is sign up, then enter a URL, and an anonymous scan would let anyone spend container time.
+- **Letting a visitor scan a URL before signing up.** The goal's flow is sign up, then enter a URL, and an anonymous scan would let anyone spend container time. [NOTE: correct, but lets make a point on the hero screen where the first scan is free]
 - **Checking that the site responds before adding it.** Shopify blocks some bots, so a good site could be refused. The first scan reports it instead.
 
 ## Files
@@ -101,6 +105,8 @@ Hobbes keeps only the origin: `Hazel-Shop.com/a?b` becomes `https://hazel-shop.c
 | `test/html.test.ts`, `test/email.test.ts`, `test/sign-in.test.ts`, `test/github.test.ts`, `test/sites.test.ts`, `test/routes.test.ts` | New |
 | `test/helpers.ts`, `test/auth.test.ts`, `test/agent.test.ts`, `test/banned-words.test.ts` | Extended |
 | `docs/04-scope.md`, `AGENTS.md` | Tick the feature, hand-off notes, layout |
+
+[NOTE: dont be attatched to any of these given we might use a JS framework to develop the site]
 
 ## Code
 
@@ -680,13 +686,13 @@ Two things to know when writing them:
 
 | Risk | Mitigation |
 | --- | --- |
-| The sending domain isn't ready | Build and test locally without it. GitHub sign-in doesn't need it |
-| New Email Service accounts start with a low daily sending limit, and someone could use it up from many IPs, which blocks email sign-in | GitHub sign-in keeps working. Add Cloudflare Turnstile to the email form if it happens |
+| The sending domain isn't ready | Build and test locally without it. GitHub sign-in doesn't need it [NOTE: im goign to set up real domain, add that to the plan] |
+| New Email Service accounts start with a low daily sending limit, and someone could use it up from many IPs, which blocks email sign-in | GitHub sign-in keeps working. Add Cloudflare Turnstile to the email form if it happens [NOTE: evalaute resend if its cheaper use resend] |
 | Someone can use up another person's 10 codes for the day | That person can use GitHub, or an existing session, which lasts 30 days |
-| A public hostname can point to a private address, and the URL check can't see that | Any check here could be bypassed by changing DNS later. *First scan* must block private addresses when the container fetches |
-| The Workers rate limit is per Cloudflare location and approximate | It only slows abuse. The per-address and per-code limits are exact, in D1 |
-| Safari doesn't keep `Secure` cookies on `http://localhost` | Use Chrome or Firefox for local work. The deployed site is HTTPS |
-| There is no limit on how many sites a user can add, and no way to remove one | Harmless until scans run. Both are in the hand-off notes |
+| A public hostname can point to a private address, and the URL check can't see that | Any check here could be bypassed by changing DNS later. *First scan* must block private addresses when the container fetches [NOTE: correct, lets have a plan for private addresses] |
+| The Workers rate limit is per Cloudflare location and approximate | It only slows abuse. The per-address and per-code limits are exact, in D1 [NOTE: thats fine it seems, i trust your judgement on hwo to get around this risk] |
+| Safari doesn't keep `Secure` cookies on `http://localhost` | Use Chrome or Firefox for local work. The deployed site is HTTPS [NOTE: emphasize this] |
+| There is no limit on how many sites a user can add, and no way to remove one | Harmless until scans run. Both are in the hand-off notes [NOTE: we shoudl make sure there is a way to remove sites and limit how many can be added] |
 
 ## Your steps before this works in production
 
@@ -696,6 +702,7 @@ None of these block the build. I won't touch your accounts without asking.
 2. **GitHub App**: register one that is **public**, so anyone can sign in. Give it one permission, Account → Email addresses → Read-only. Add two callback URLs: `https://hobbes.mason-omara.workers.dev/sign-in/github/callback` and `http://localhost:8790/sign-in/github/callback`. Put the client ID in `GITHUB_CLIENT_ID`.
 3. **Secret**: run `npx wrangler secret put GITHUB_CLIENT_SECRET`, and put the same value in `.dev.vars` for local use.
 4. **Deploy**: `npx wrangler d1 migrations apply hobbes --remote`, then `npx wrangler deploy`.
+[NOTE: fo rthese, add my dummy-proof human step-by-steps so i can execute them]
 
 If the app moves to another domain, change `APP_ORIGIN` and the callback URL together.
 
