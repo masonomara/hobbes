@@ -2,7 +2,7 @@
 
 Feature: **Sign up and add a site** (`docs/04-scope.md`, Phase 1): "email-code and GitHub sign-in, enter a URL, and the Sites screen listing every site the user belongs to with its latest score." Depends on *Site foundation*. Size M.
 
-Written 2026-12-09 from `docs/01-goal.md`, `docs/04-scope.md`, `docs/07-security-review.md`, and the code in `src/`, `test/`, and `migrations/`. I built a throwaway draft outside the repo to test the approach. It type-checked, its tests and the existing ones passed (107), and it ran under `wrangler dev`. The code below comes from that draft, which is deleted. Real GitHub sign-in and real email delivery are untested, because both need accounts only you can set up. After your notes I rebuilt the draft with the landing page, the one score, starting a scan, removing a site, and the site limits. It type-checked, 79 Worker tests passed (the existing ones plus a short set for the new parts), and I clicked through it in Chrome at 375 px and 1280 px wide. The full test list under Verification is still to be written.
+Written 2026-12-09 from `docs/01-goal.md`, `docs/04-scope.md`, `docs/07-security-review.md`, and the code in `src/`, `test/`, and `migrations/`. I built a throwaway draft outside the repo to test the approach. It type-checked, its tests and the existing ones passed (107), and it ran under `wrangler dev`. The code below comes from that draft, which is deleted. Real GitHub sign-in and real email delivery are untested. The accounts now exist, so the browser check tests GitHub sign-in locally, and step 8 under Your steps tests email after the deploy. After your notes I rebuilt the draft with the landing page, the one score, starting a scan, removing a site, and the site limits. It type-checked, 79 Worker tests passed (the existing ones plus a short set for the new parts), and I clicked through it in Chrome at 375 px and 1280 px wide. The full test list under Verification is still to be written.
 
 **The bar is Linear's website and Apple Notes** (decided, `docs/01-goal.md`, Experience Principles). Each choice has to help the user, the developer, and the agent at once:
 
@@ -15,7 +15,7 @@ Written 2026-12-09 from `docs/01-goal.md`, `docs/04-scope.md`, `docs/07-security
 All four are settled (2026-12-09).
 
 1. **The UI is HTML rendered by the Worker, with no framework and no client JavaScript.** See Why not Next.js yet.
-2. **The domain is `hobbes.app`.** It serves the app and sends the email. It had no registration when last checked on 2026-12-09, so buy it soon (step 1 under Your steps).
+2. **The domain is `hobbes.app`.** It serves the app and sends the email. You bought it on 2026-12-09, and its DNS and email records are live.
 
    **Check the name with a lawyer before you pay for branding.** A tiger called Hobbes is also the *Calvin and Hobbes* character, so the name and the tiger together invite a trademark or copyright complaint. The tiger in this plan is original art and shouldn't drift toward that one.
 3. **"Latest score" is one number**, `35% performance + 30% accessibility + 20% SEO + 15% best practices`, rounded down. See The score.
@@ -209,11 +209,11 @@ CREATE INDEX sites_added_by ON sites(added_by);
 "vars": {
   "APP_ORIGIN": "https://hobbes.app",   // replaces the workers.dev address
   "EMAIL_FROM": "hello@hobbes.app",
-  "GITHUB_CLIENT_ID": ""                // replaced once the GitHub App exists
+  "GITHUB_CLIENT_ID": "Iv23li5Dm0vNU2UaBno7"  // public; the secret is stored separately
 }
 ```
 
-`workers_dev` is off so the app has one address, because `checkOrigin` accepts only one. With `routes` set, a deploy fails until `hobbes.app` is in your Cloudflare account. Local work and tests don't need it.
+`workers_dev` is off so the app has one address, because `checkOrigin` accepts only one.
 
 In `package.json`, the `dev` script gains `--host localhost:8790`. Without it, `routes` makes `wrangler dev` change the `Origin` header to the real domain, and every local form gets a `403` (seen in the draft).
 
@@ -891,7 +891,6 @@ Three things to know when writing them:
 
 | Risk | Mitigation |
 | --- | --- |
-| `hobbes.app` isn't set up yet, or someone else buys it first | Buy it now: step 1 under Your steps. Until it's set up, build and test locally, where email goes to the terminal |
 | The landing page promises a free scan that can't finish yet | Nothing goes public until *First scan* ships (decision 4) |
 | The name and tiger resemble *Calvin and Hobbes* | Original art only, and a lawyer's check before launch (decision 2) |
 | New Email Service accounts start with a low daily sending limit, and someone could use it up from many IPs, which blocks email sign-in | GitHub sign-in keeps working. Add Cloudflare Turnstile to the email form if it happens. Resend isn't cheaper, and its free plan stops at 100 emails a day |
@@ -903,26 +902,28 @@ Three things to know when writing them:
 
 ## Your steps before this works in production
 
-None of these block the build, and I won't touch your accounts without asking. Do them in order. Run every command in Terminal, after `cd ~/Documents/hobbes`.
+**Steps 1 to 6 are done (2026-12-09).** Steps 7 and 8 wait until *First scan* ships. I won't touch your accounts without asking. Run every command in Terminal, after `cd ~/Documents/hobbes`.
 
-**1. Buy `hobbes.app`** (about 5 minutes, and worth doing today)
+From here I confirmed that `hobbes.app` uses Cloudflare's DNS, that its email records are live, and that the GitHub secret is stored on Cloudflare and in `.dev.vars`. I can't see the paid plan or the GitHub App's settings, so those two rest on your word until the browser check and step 8.
+
+**1. Buy `hobbes.app`** ✅
 1. Go to [dash.cloudflare.com](https://dash.cloudflare.com) and sign in to the account that has the `hobbes` Worker.
 2. Open **Register domains** and search for `hobbes.app`. Check the first-year and renewal prices before you click **Purchase**, because short names can cost extra and Cloudflare gives no refunds. If it costs far more than a normal `.app` (about $11 a year), stop and tell me.
 3. Fill in your contact details and click **Complete purchase**.
 4. Open the verification email and click its link. If you skip this, the domain gets put on hold.
 - **Done when** `hobbes.app` is listed in your Cloudflare account. Buying it there puts it on Cloudflare DNS, which email needs.
 
-**2. Turn on the paid plan** (about 2 minutes)
+**2. Turn on the paid plan** ✅
 1. In the dashboard's left menu, open **Compute → Workers plans**. Older menus call it **Workers & Pages → Plans**.
 2. If the current plan isn't already **Paid**, choose **Paid**, click **Select plan**, and add a card if asked. It's $5 a month.
 - **Done when** the page shows Paid as your current plan.
 
-**3. Turn on email** (about 5 minutes, then up to 15 of waiting)
+**3. Turn on email** ✅
 1. In the dashboard, go to **Compute → Email Service → Email Sending**.
 2. Click **Onboard Domain**, choose `hobbes.app`, and click **Done**. Cloudflare adds the DNS records for you.
 - **Done when** the domain's **Settings** tab lists its DNS records with no errors.
 
-**4. Create the GitHub App** (about 5 minutes)
+**4. Create the GitHub App** ✅
 1. On GitHub, click your profile picture, then **Settings → Developer settings → GitHub Apps → New GitHub App**.
 2. **GitHub App name**: `Hobbes`. If it's taken, try `Hobbes App`. Users see this name.
 3. **Homepage URL**: `https://hobbes.app`
@@ -936,14 +937,14 @@ None of these block the build, and I won't touch your accounts without asking. D
 11. Click **Generate a new client secret** and copy it now, because GitHub shows it once.
 - **Done when** you have the client ID and the client secret.
 
-**5. Store the secret** (about 2 minutes)
+**5. Store the secret** ✅
 1. Run `npx wrangler secret put GITHUB_CLIENT_SECRET`, paste the secret, and press Enter. If a browser opens, sign in to Cloudflare and click **Allow**.
 2. Open the file `.dev.vars` in the `hobbes` folder, or create it, and add one line: `GITHUB_CLIENT_SECRET=` followed by the secret. Git ignores this file.
 - **Done when** `npx wrangler secret list` shows `GITHUB_CLIENT_SECRET`.
 - **Never paste the secret into chat, a doc, or `wrangler.jsonc`.**
 
-**6. Send me the client ID**
-- It isn't secret. I'll put it in `wrangler.jsonc`, run the checks, and commit.
+**6. Send me the client ID** ✅
+- It's `Iv23li5Dm0vNU2UaBno7`, and it isn't secret. The build's settings task puts it in `wrangler.jsonc`.
 
 **7. Deploy** (about 3 minutes, and **only after *First scan* ships**)
 1. Run `npx wrangler d1 migrations apply hobbes --remote` and answer `y`.
@@ -1051,7 +1052,7 @@ Do them in order. Each uses the code in this plan. The sign-in, GitHub, and site
   4. Run `npm run types`.
 - Check: `npm run typecheck && npm test`
 - Done when: both pass, `Env` has `EMAIL`, `EMAIL_FROM`, `GITHUB_CLIENT_ID`, and `GITHUB_CLIENT_SECRET`, and the test output has no "Missing required secrets" warning.
-- Out of scope: the real GitHub client ID, `wrangler secret put`, anything on the Cloudflare account. Don't push.
+- Out of scope: `.dev.vars`, which already holds the real secret and must never be printed or committed; `wrangler secret put`; anything on the Cloudflare account. Don't push.
 
 ## Task docs/14-sign-up-and-add-site-plan.md · Phase 2, send email
 - Goal: one function sends every email and refuses banned words.
@@ -1132,10 +1133,11 @@ Do them in order. Each uses the code in this plan. The sign-in, GitHub, and site
 - Steps:
   1. Run `npm run db:migrate:local`, then `npm run dev`.
   2. Open `http://localhost:8790` **in Chrome or Firefox, not Safari**. Open the dialog from both buttons and close it with Escape. Sign up with an email and the code in the terminal, add a site, enter a bad URL, remove the site, and sign out. "Scan failed" is expected until *First scan* ships.
-  3. Look at the landing page, its dialog, `/sign-in`, the code screen, and Sites at 375 px and 1280 px wide, in light and dark mode, and use them with only the keyboard.
+  3. Ask the user to click **Continue with GitHub** and approve it, because it needs their GitHub account. They should land on Sites. If GitHub shows an error, check the App's callback URLs (step 4 under Your steps).
+  4. Look at the landing page, its dialog, `/sign-in`, the code screen, and Sites at 375 px and 1280 px wide, in light and dark mode, and use them with only the keyboard.
 - Check: every screen at `http://localhost:8790`
 - Done when: every step works, nothing overflows, and focus is always visible.
-- Out of scope: GitHub sign-in, unless the GitHub App exists. Don't push.
+- Out of scope: real email, which needs the deploy. Don't push.
 
 ## Task docs/14-sign-up-and-add-site-plan.md · Phase 5, hand-off
 - Goal: the scope is ticked, and later features know what this one left them.
