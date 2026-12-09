@@ -885,7 +885,7 @@ Three things to know when writing them:
 > **Use Chrome or Firefox for local work, never Safari.** Safari drops `Secure` cookies on `http://localhost`, so sign-in looks broken: the code is accepted and you land back on the signed-out page. The deployed site is HTTPS and works in Safari.
 
 - [x] `npm run typecheck && npm test`
-- [ ] `npm run db:migrate:local`, then `npm run dev`, then sign up in Chrome or Firefox at `http://localhost:8790` with the code printed in the terminal.
+- [x] `npm run db:migrate:local`, then `npm run dev`, then sign up in Chrome or Firefox at `http://localhost:8790` with the code printed in the terminal.
 
 ## Risks
 

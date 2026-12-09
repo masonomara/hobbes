@@ -1,6 +1,6 @@
 # Sign up and add a site review
 
-Diff review of branch `phase-1-url-scan/sign-up-and-add-site` against `main`, checked against `14-sign-up-and-add-site-plan.md`. Written 2026-12-09, at commit `016d36c`. Fixed the same day, except items 8 and 12, which each need an answer from you.
+Diff review of branch `phase-1-url-scan/sign-up-and-add-site` against `main`, checked against `14-sign-up-and-add-site-plan.md`. Written 2026-12-09, at commit `016d36c`. Every item was closed the same day.
 
 **Checks at review time**
 
@@ -46,8 +46,8 @@ Diff review of branch `phase-1-url-scan/sign-up-and-add-site` against `main`, ch
 Every task in the plan's checklist is ticked, and the code for each one is there.
 
 8. **Eight boxes under Verification are still unticked.** `docs/14-sign-up-and-add-site-plan.md:864-869` (HTML, Sessions, Email, Codes, GitHub, Landing) and `:887-888` (the two commands). The tests for the first six exist and pass, and so does `npm run typecheck && npm test`. The browser check is ticked at `:986` but not at `:888`. The Success State box at `:858` is right to stay open, because it needs the next two features.
-    - [ ] Files: `docs/14-sign-up-and-add-site-plan.md`. Check: each box that's done is ticked. Tick `:888` only if the browser check, including GitHub, was done.
-    - *Ticked: the six tests and `npm run typecheck && npm test`. **Question:** did your browser check include signing in with GitHub? The Phase 5 box says the check was done, but nothing records the GitHub part. If it did, tick `:888` and this item.*
+    - [x] Files: `docs/14-sign-up-and-add-site-plan.md`. Check: each box that's done is ticked. Tick `:888` only if the browser check, including GitHub, was done.
+    - *Done. All eight boxes are ticked: Mason signed in with GitHub and with an email code, and both reached the same account.*
 
 9. **The Scans test doesn't check what the plan asks for, and it depends on timing.** `test/sites.test.ts:106-121`. The plan says adding a site "starts one `signup` run". The test only checks that some run exists, not its trigger or that there's just one. It also expects "Scanning" at line 113 while the mocked scan is running. If that scan finishes first, the row says "Scan failed" and the test fails. It passed 6 times out of 6 here, so this is a risk, not a failure I saw.
     - [x] Files: `test/sites.test.ts`. Check: the test reads `analysis_runs` and finds one row with the trigger `signup`, and the "Scanning" check can't race the scan.
@@ -64,7 +64,7 @@ Every task in the plan's checklist is ticked, and the code for each one is there
     - *The reason is in the comment above `onWorkflowError` in `src/site-agent.ts`: the SDK's default logs failures we threw on purpose as errors. I didn't recreate the missing research doc, because its contents aren't recorded anywhere.*
 
 12. **The branch also contains the whole *Banned-word check* feature.** `src/banned-words.ts`, most of `test/banned-words.test.ts`, `docs/12-banned-word-check-plan.md`, `docs/13-banned-word-check-review.md`, and its notes and two ticks in `docs/04-scope.md:16-25`. `main` doesn't have it yet, and this feature depends on it. It was reviewed in `13`, so I didn't review it again. A pull request from this branch to `main` would include both features unless that one merges first.
-    - [ ] Files: none. Check: you decide whether to merge the banned-word branch first.
-    - ***Question:** merge the banned-word branch to `main` first, or let this branch's pull request carry both features?*
+    - [x] Files: none. Check: you decide whether to merge the banned-word branch first.
+    - *Done: the banned-word branch was merged to `main` in pull request 6, so this branch's pull request shows only this feature.*
 
 ## My review
