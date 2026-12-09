@@ -23,7 +23,7 @@ Diff review of branch `phase-1-url-scan/findings-catalog` against `main`, checke
 
 3. **Two golden pages with the same label lose one page's axe findings.** `measure/hobbes/tools/evaluation.py:199`. `load_axe` keys by `(label, strat)`, so the second page overwrites the first. Duplicate labels happen whenever labels are left out: `_page_label` labels `/products/a` and `/products/b` both `/products` (`measure/hobbes/tools/config.py:93-94`), and `09` item 7 made `ranges` handle that case. `load_psi` (line 189) and `load_seo` (line 208) have the same overwrite. Those two are Hazel's, but `load_seo` was edited in this feature. A dropped page also changes which findings appear, so a later run with distinct labels would open and resolve keys nobody fixed.
 
-    - [ ] Files: `measure/hobbes/tools/evaluation.py`, `measure/tests/test_evaluation.py`. Check: unit test: two pages with one label keep both pages' PSI, axe, and SEO data.
+    - [x] Files: `measure/hobbes/tools/evaluation.py`, `measure/tests/test_evaluation.py`. Check: unit test: two pages with one label keep both pages' PSI, axe, and SEO data. Repeated labels become `label (url)`, as in `ranges`, in every per-page loop of `evaluation.py`.
 
 4. **`/findings` has no timeout and no hang-up watch.** `measure/server.py:162`. `subprocess.run` waits forever, and `run_findings` doesn't use `watch_caller`. A catalog that hangs (for example on a huge `crawl.json`) holds the busy lock, so every later `/lab`, `/site`, and `/findings` call gets `409` until the container restarts. The plan expects about a second per call, so a short timeout would cost nothing.
 

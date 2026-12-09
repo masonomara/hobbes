@@ -154,6 +154,23 @@ class Keys(Base):
                 seo.cache_path(self.raw, url).write_text(json.dumps({"html": f"<p>{label}</p>"}))
             self.assertEqual(evaluation.load_seo(self.raw), {"One": "<p>One</p>", "Two": "<p>Two</p>"})
 
+    def test_two_pages_with_one_label_keep_both_pages(self):
+        pages = [("/products", "https://example.test/products/a"), ("/products", "https://example.test/products/b")]
+        self.raw.mkdir(parents=True)
+        with mock.patch.object(evaluation, "DEFAULT_URLS", pages), \
+             mock.patch.object(psi, "golden_path", return_value=pages):
+            for _, url in pages:
+                for strat in evaluation.STRATS:
+                    psi.cache_path(self.raw, url, strat).write_text(json.dumps({"lighthouseResult": {"u": url}}))
+                    (self.raw / f"{psi.slug(url)}-{strat}.axe.json").write_text(json.dumps({"axe": {"u": url}}))
+                seo.cache_path(self.raw, url).write_text(json.dumps({"html": url}))
+            urls = {url for _, url in pages}
+            self.assertEqual({v["u"] for v in evaluation.load_psi(self.raw).values()}, urls)
+            self.assertEqual(len(evaluation.load_psi(self.raw)), 4)
+            self.assertEqual({v["u"] for v in evaluation.load_axe(self.raw).values()}, urls)
+            self.assertEqual(len(evaluation.load_axe(self.raw)), 4)
+            self.assertEqual(set(evaluation.load_seo(self.raw).values()), urls)
+
 
 class Systems(Base):
     def test_system_for_lookups_and_catch_alls(self):

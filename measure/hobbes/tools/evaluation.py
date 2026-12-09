@@ -25,6 +25,7 @@ import json
 import re
 import sys
 import urllib.parse
+from collections import Counter
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
@@ -178,10 +179,17 @@ def detail_evidence(rows, cap=6):
     return ev
 
 
+def pages():
+    """DEFAULT_URLS with each repeated label made unique, as psi.ranges does, so pages that
+    share a label (two /products/... URLs without labels) don't overwrite each other."""
+    counts = Counter(label for label, _ in DEFAULT_URLS)
+    return [(f"{label} ({url})" if counts[label] > 1 else label, url) for label, url in DEFAULT_URLS]
+
+
 # ── loaders ──────────────────────────────────────────────────────────────────
 def load_psi(raw):
     out = {}
-    for label, url in DEFAULT_URLS:
+    for label, url in pages():
         for strat in STRATS:
             f = psi_cache(raw, url, strat)
             if f.exists():
@@ -192,7 +200,7 @@ def load_psi(raw):
 
 def load_axe(raw):
     out = {}
-    for label, url in DEFAULT_URLS:
+    for label, url in pages():
         for strat in STRATS:
             f = raw / f"{psi_slug(url)}-{strat}.axe.json"
             if f.exists():
@@ -202,7 +210,7 @@ def load_axe(raw):
 
 def load_seo(raw):
     out = {}
-    for label, url in DEFAULT_URLS:
+    for label, url in pages():
         f = seo_cache(raw, url)
         if f.exists():
             out[label] = json.loads(f.read_text()).get("html", "")
@@ -768,7 +776,7 @@ def perf_findings(psi, crawl):
     # ── overview: lab perf + the metrics behind it, per page × device ──
     # the score range is computed from the runs, not hand-typed, so it can't drift.
     ev, scores = [], []
-    for label, url in DEFAULT_URLS:
+    for label, url in pages():
         for strat in STRATS:
             lh = psi.get((label, strat))
             if not lh:
@@ -813,7 +821,7 @@ def perf_findings(psi, crawl):
     # an audit carries no clean resource list, its Lighthouse displayValue stands in
     # as evidence, so a finding is emitted either way and nothing is silently lost.
     agg = {}  # aid -> {runs:set, title, desc, merged:{label:(bytes,ms)}, disp:set}
-    for label, url in DEFAULT_URLS:
+    for label, url in pages():
         lh = psi.get((label, "mobile"))
         if not lh:
             continue
