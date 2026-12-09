@@ -352,24 +352,24 @@ Only one run is queued or running per site (`startAnalysis()`), and a run must b
 
 `test_evaluation.py` builds a small `raw/` in a temp folder from Python dicts: two golden pages, both devices, a few failing Lighthouse audits with nodes and items, one SEO page missing its description, and a `crawl.json` with `tables`, `summary`, and `_detail` rows. No large fixture files.
 
-- [ ] Parity: Hazel's unchanged `evaluation.py`, copied into a temp `tools/` beside the container's tools as smoke check 6 does, and the port write the same markdown for that `raw/`, except the `Site:` line.
-- [ ] Every finding has a key, keys are unique in a run, and two runs over the same `raw/` give identical JSON.
-- [ ] Removing one failing node from `button-name` changes its title and keeps its key.
-- [ ] `a11y/lighthouse/image-alt` and `seo/image-alt` land in `Images`; an unknown `perf/lighthouse/<x>` lands in `Performance`; every name in `BY_KEY` and `CATCH_ALL` is in `SYSTEMS`.
-- [ ] With an `.axe.json` whose violations include a rule Lighthouse runs and one it doesn't: only the second becomes `a11y/axe/<rule>`, it comes after Hazel's A11Y findings, and Hazel's findings keep their `displayId`s.
-- [ ] A golden URL longer than 80 characters that shares its first 80 with another golden URL loads its own `.seo.json`.
-- [ ] `job.findings` without `crawl.json` raises `Failed`.
-- [ ] `/findings`: `../x.psi.json`, `a/b.psi.json`, `x.txt`, a non-string file, and a body over the cap → `400`; no `crawl.json` → `422`; a second job while one runs → `409`; a valid body → `200` with `systems`, `findings`, and `markdown`.
+- [x] Parity: Hazel's unchanged `evaluation.py`, copied into a temp `tools/` beside the container's tools as smoke check 6 does, and the port write the same markdown for that `raw/`, except the `Site:` line.
+- [x] Every finding has a key, keys are unique in a run, and two runs over the same `raw/` give identical JSON.
+- [x] Removing one failing node from `button-name` changes its title and keeps its key.
+- [x] `a11y/lighthouse/image-alt` and `seo/image-alt` land in `Images`; an unknown `perf/lighthouse/<x>` lands in `Performance`; every name in `BY_KEY` and `CATCH_ALL` is in `SYSTEMS`.
+- [x] With an `.axe.json` whose violations include a rule Lighthouse runs and one it doesn't: only the second becomes `a11y/axe/<rule>`, it comes after Hazel's A11Y findings, and Hazel's findings keep their `displayId`s.
+- [x] A golden URL longer than 80 characters that shares its first 80 with another golden URL loads its own `.seo.json`.
+- [x] `job.findings` without `crawl.json` raises `Failed`.
+- [x] `/findings`: `../x.psi.json`, `a/b.psi.json`, `x.txt`, a non-string file, and a body over the cap → `400`; no `crawl.json` → `422`; a second job while one runs → `409`; a valid body → `200` with `systems`, `findings`, and `markdown`.
 
 ### Worker tests (`npm test`, `test/findings.test.ts`)
 
-- [ ] A first catalog inserts every key as `open` and puts `findings.json` and `02-evaluation.md` in R2 beside `raw/`.
-- [ ] A second run seeing the same key keeps one `findings` row and moves `last_seen_run_id` (dedupe).
-- [ ] A second run without a key resolves it with `resolved_run_id`.
-- [ ] A third run with that key again reopens it: `open`, with the second run's `resolved_run_id` kept, and `first_seen_run_id` still the first run.
-- [ ] Calling `recordFindings` twice for one run leaves every row as the first call left it, including a key the first call reopened and one it resolved.
-- [ ] Calling it for a run that isn't `running` throws and writes nothing.
-- [ ] The migrations still apply once across wake-ups (the existing `per-site migrations` test, unchanged).
+- [x] A first catalog inserts every key as `open` and puts `findings.json` and `02-evaluation.md` in R2 beside `raw/`.
+- [x] A second run seeing the same key keeps one `findings` row and moves `last_seen_run_id` (dedupe).
+- [x] A second run without a key resolves it with `resolved_run_id`.
+- [x] A third run with that key again reopens it: `open`, with the second run's `resolved_run_id` kept, and `first_seen_run_id` still the first run.
+- [x] Calling `recordFindings` twice for one run leaves every row as the first call left it, including a key the first call reopened and one it resolved.
+- [x] Calling it for a run that isn't `running` throws and writes nothing.
+- [x] The migrations still apply once across wake-ups (the existing `per-site migrations` test, unchanged).
 
 ### Smoke test (`measure/tests/smoke.sh`, Docker)
 
@@ -378,8 +378,8 @@ Only one run is queued or running per site (`startAnalysis()`), and a run must b
 
 ### Commands
 
-- [ ] `python3 -m unittest discover -s measure/tests` passes.
-- [ ] `bash measure/tests/smoke.sh` passes (needs Docker running).
+- [x] `python3 -m unittest discover -s measure/tests` passes.
+- [x] `bash measure/tests/smoke.sh` passes (needs Docker running).
 - [x] `npm run typecheck` and `npm test` pass.
 
 ## Risks
@@ -411,9 +411,14 @@ Only one run is queued or running per site (`startAnalysis()`), and a run must b
 - [x] Migrations, types, and `recordFindings()`, tests first
 
 ### Phase 4: Check and hand off
-- [ ] All commands in Verification pass
-- [ ] Note for *First scan with live progress*: the `/findings` contract, which files to send, that only a complete run's catalog goes to `recordFindings()`, and the partial-catalog gap in Risks
-- [ ] Note for *Fix pipeline*: the stage-to-command table and the agent-facing text listed in "The agent process: not in this feature", for its prompt audit
+- [x] All commands in Verification pass (53 unit tests, smoke checks 1–9, typecheck, 35 Worker tests; 2026-12-09)
+- [x] Note for *First scan with live progress*: the `/findings` contract, which files to send, that only a complete run's catalog goes to `recordFindings()`, and the partial-catalog gap in Risks
+  - Call `POST /findings` on the measure container once, after the lab (both devices) and site jobs have written all of `raw/`. Body: `{"pages": [...same list the jobs got...], "files": {name: text}}`. Send the median `<slug>-<device>.psi.json`, `<slug>-<device>.axe.json`, `<slug>.seo.json`, `site.seo.json`, and `crawl.json`. Don't send `-r<i>.psi.json`, `ranges-*.json`, or `crawl-report.html`.
+  - `200` returns `{systems, findings, markdown}`; `400` is a bad body, `422` is a missing `crawl.json` or a job error, `409` is a busy container. Body cap 64 MiB.
+  - Pass `{systems, findings, markdown}` to `SiteAgent.recordFindings(runId, catalog)` from a durable Workflow step, after the run is `running` and before it's marked complete. It's safe to repeat. Call it only with a complete run's catalog: it resolves every open key the run didn't see.
+  - Gap: `catalog()` has no partial mode (no median yet, no crawl), so timing-free findings can't show after the first Lighthouse run. Add that there, and keep it away from `recordFindings()`.
+- [x] Note for *Fix pipeline*: the stage-to-command table and the agent-facing text listed in "The agent process: not in this feature", for its prompt audit
+  - See "The agent process: not in this feature" above: the stage table (what each stage reads from the catalog), the two commitments (stable keys; `catalog()` runs unchanged on any `raw/`, including a preview's), and the agent-facing text list (`render()` header, `A11Y_KNOW`, `CRAWL_A11Y_KNOW`, `BP_KNOW`, `BP_CRAWL_WHY`, inline `why` strings). Compile and rewrite them there, judged by the eval on Hazel's fixed findings, not by parity.
 
 ## Task cards
 
