@@ -90,7 +90,7 @@ def validate(path, body):
 
 
 def validate_files(body):
-    """The raw/ files of a /findings body, checked: flat names the tools read, text contents."""
+    """The raw/ files of a /findings body, checked: flat names the tools read, JSON text contents."""
     files = body.get("files")
     if not isinstance(files, dict) or not files:
         raise ValueError("files must be an object of file names to text")
@@ -103,6 +103,10 @@ def validate_files(body):
             text.encode()
         except UnicodeEncodeError:
             raise ValueError(f"{name} has a lone surrogate") from None
+        try:
+            json.loads(text)
+        except ValueError:
+            raise ValueError(f"{name} isn't valid JSON") from None
     return files
 
 

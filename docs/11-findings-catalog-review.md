@@ -31,7 +31,7 @@ Diff review of branch `phase-1-url-scan/findings-catalog` against `main`, checke
 
 5. **A file that isn't valid JSON gives a generic `422`.** `measure/server.py:162-174`. `validate_files` doesn't parse the values, so a corrupt `.psi.json` crashes `job.py` with a traceback on stderr, and the reply is `{"error": "failed", "message": "Findings failed"}`, with no file name. The plan lists `400` for a bad body. A caller can't tell a bad upload from a catalog bug.
 
-    - [ ] Files: `measure/server.py`, `measure/tests/test_server.py`. Check: unit test: a file that isn't JSON gets `400` naming the file.
+    - [x] Files: `measure/server.py`, `measure/tests/test_server.py`. Check: unit test: a file that isn't JSON gets `400` naming the file.
 
 ### Missed tasks and test gaps
 
