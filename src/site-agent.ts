@@ -12,14 +12,6 @@ export type Finding = {
 };
 export type Catalog = { systems: string[]; findings: Finding[]; markdown: string };
 
-type RunRow = {
-  id: string;
-  status: RunStatus;
-  started_at: string;
-  finished_at: string | null;
-  error: string | null;
-};
-
 // Append-only. Each agent applies what it hasn't seen when it wakes.
 export const MIGRATIONS = [
   `CREATE TABLE analysis_runs (
@@ -113,7 +105,7 @@ export class SiteAgent extends Agent<Env, SiteState> {
       return { retryAfterSeconds: Math.ceil((freedAt - now) / 1000) };
     }
     const id = crypto.randomUUID();
-    const startedAt = new Date().toISOString();
+    const startedAt = new Date(now).toISOString();
     this.sql`INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at)
              VALUES (${id}, ${trigger}, 'queued', ${`sites/${this.name}/runs/${id}/raw/`}, ${startedAt})`;
     this.setState({ run: { id, status: "queued", startedAt, finishedAt: null, error: null } });
@@ -131,7 +123,8 @@ export class SiteAgent extends Agent<Env, SiteState> {
 
   // Called only by AnalysisWorkflow from inside a durable step, so it must be safe to repeat.
   async markRun(runId: string, status: Exclude<RunStatus, "queued">, error: string | null = null) {
-    const row = this.sql<RunRow>`SELECT id, status, started_at, finished_at, error FROM analysis_runs WHERE id = ${runId}`[0];
+    const row = this.sql<Run>`
+      SELECT id, status, started_at AS startedAt, finished_at AS finishedAt, error FROM analysis_runs WHERE id = ${runId}`[0];
     if (!row) throw new Error(`Unknown run ${runId}`);
     let current = row;
     if (row.status !== status) {
@@ -143,21 +136,13 @@ export class SiteAgent extends Agent<Env, SiteState> {
       // write fails, the run stays running and the Workflow's fail step can still mark it failed.
       if (status === "complete") await this.recordLatestRun(finishedAt!);
       this.sql`UPDATE analysis_runs SET status = ${status}, error = ${error}, finished_at = ${finishedAt} WHERE id = ${runId}`;
-      current = { ...row, status, error, finished_at: finishedAt };
+      current = { ...row, status, error, finishedAt };
     }
     // A retried step for an older run must not overwrite the live run's state or the D1 summary.
     if (this.state.run?.id !== runId) return;
-    this.setState({
-      run: {
-        id: current.id,
-        status: current.status,
-        startedAt: current.started_at,
-        finishedAt: current.finished_at,
-        error: current.error,
-      },
-    });
+    this.setState({ run: current });
     // Repeated on a step retry, so a failed D1 write is retried until it lands.
-    if (status === "failed") await this.recordLatestRun(current.finished_at!);
+    if (status === "failed") await this.recordLatestRun(current.finishedAt!);
   }
 
   // Called only from a durable Workflow step, with a complete run's catalog. A repeat writes the

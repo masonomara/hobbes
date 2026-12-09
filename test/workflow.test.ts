@@ -2,22 +2,7 @@ import { introspectWorkflow, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it } from "vitest";
-import { addMember, seedSite, seedUser } from "./seed";
-
-async function ownerOfNewSite() {
-  const siteId = await seedSite();
-  const user = await seedUser(`${siteId}@example.com`);
-  await addMember(siteId, user.userId, "owner");
-  return { siteId, cookie: user.cookie };
-}
-
-const startRun = (siteId: string, cookie: string) =>
-  exports.default.fetch(
-    new Request(`http://example.com/api/sites/${siteId}/analyses`, {
-      method: "POST",
-      headers: { Cookie: cookie, Origin: env.APP_ORIGIN },
-    }),
-  );
+import { connect, mockMeasure, ownerOfNewSite, startRun } from "./helpers";
 
 const getSite = async (siteId: string, cookie: string) => {
   const res = await exports.default.fetch(new Request(`http://example.com/api/sites/${siteId}`, { headers: { Cookie: cookie } }));
@@ -26,10 +11,7 @@ const getSite = async (siteId: string, cookie: string) => {
 
 describe("analysis workflow", () => {
   it("ends the run complete and records it in D1 when measure succeeds", async () => {
-    await using introspector = await introspectWorkflow(env.ANALYSIS_WORKFLOW);
-    await introspector.modifyAll(async (m) => {
-      await m.mockStepResult({ name: "measure" }, {});
-    });
+    await using introspector = await mockMeasure();
     const { siteId, cookie } = await ownerOfNewSite();
 
     const { runId } = (await (await startRun(siteId, cookie)).json()) as { runId: string };
@@ -84,12 +66,7 @@ describe("failure messages", () => {
 describe("live progress", () => {
   it("shows a member's open socket each status of a run, and keeps the run in the site's storage", async () => {
     const { siteId, cookie } = await ownerOfNewSite();
-    const res = await exports.default.fetch(
-      new Request(`http://example.com/agents/site-agent/${siteId}`, {
-        headers: { Upgrade: "websocket", Cookie: cookie, Origin: env.APP_ORIGIN },
-      }),
-    );
-    const ws = res.webSocket!;
+    const ws = (await connect(siteId, cookie)).webSocket!;
     const statuses: (string | null)[] = [];
     const finished = new Promise<void>((resolve) =>
       ws.addEventListener("message", (e) => {

@@ -149,61 +149,57 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, str(e))
         if not busy.acquire(blocking=False):
             return self.reply(409, "A job is already running")
+        run = Path(tempfile.mkdtemp(prefix="hobbes-"))
         try:
+            (run / "hobbes.toml").write_text(toml)
             if files is not None:
-                return self.run_findings(toml, files)
+                return self.run_findings(run, files)
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
-            self.run_job(self.path.lstrip("/"), args, toml)
-        finally:
-            busy.release()
-
-    def run_findings(self, toml, files):
-        run = Path(tempfile.mkdtemp(prefix="hobbes-"))
-        try:
-            (run / "hobbes.toml").write_text(toml)
-            (run / "raw").mkdir()
-            for name, text in files.items():
-                (run / "raw" / name).write_text(text)
-            env = {**os.environ, "HOBBES_TOML": str(run / "hobbes.toml")}
-            proc = subprocess.Popen([sys.executable, str(JOB), "findings", str(run)],
-                                    stdout=subprocess.PIPE, text=True, env=env, start_new_session=True)
-            gone = threading.Event()
-            threading.Thread(target=self.watch_caller, args=(proc, gone), daemon=True).start()
-            try:
-                stdout, _ = proc.communicate(timeout=FINDINGS_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                stop(proc)
-                proc.communicate()
-                failure = {"error": "timeout", "message": f"Findings took over {FINDINGS_TIMEOUT} s"}
-                return self.reply(422, json.dumps(failure), "application/json")
-            if gone.is_set():
-                return
-            out = run / "findings.json"
-            if proc.returncode == 0 and out.exists():
-                return self.reply(200, out.read_text(), "application/json")
-            lines = stdout.strip().splitlines()
-            failure = {"error": "failed", "message": "Findings failed"}
-            try:
-                failure = json.loads(lines[-1])
-            except (IndexError, ValueError):
-                pass
-            self.reply(422, json.dumps(failure), "application/json")
+            self.run_job(run, self.path.lstrip("/"), args)
         finally:
             shutil.rmtree(run, ignore_errors=True)
+            busy.release()
 
-    def run_job(self, mode, args, toml):
-        run = Path(tempfile.mkdtemp(prefix="hobbes-"))
-        (run / "hobbes.toml").write_text(toml)
+    def start_job(self, run, mode, *args):
+        """job.py on run/, watched for the caller hanging up. Returns (proc, gone)."""
         env = {**os.environ, "HOBBES_TOML": str(run / "hobbes.toml")}
         # Its own process group, so stopping it reaches node, Chrome, and SiteOne too.
         proc = subprocess.Popen([sys.executable, str(JOB), mode, str(run), *args],
                                 stdout=subprocess.PIPE, text=True, env=env, start_new_session=True)
         gone = threading.Event()
         threading.Thread(target=self.watch_caller, args=(proc, gone), daemon=True).start()
+        return proc, gone
+
+    def run_findings(self, run, files):
+        (run / "raw").mkdir()
+        for name, text in files.items():
+            (run / "raw" / name).write_text(text)
+        proc, gone = self.start_job(run, "findings")
+        try:
+            stdout, _ = proc.communicate(timeout=FINDINGS_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            stop(proc)
+            proc.communicate()
+            failure = {"error": "timeout", "message": f"Findings took over {FINDINGS_TIMEOUT} s"}
+            return self.reply(422, json.dumps(failure), "application/json")
+        if gone.is_set():
+            return
+        out = run / "findings.json"
+        if proc.returncode == 0 and out.exists():
+            return self.reply(200, out.read_text(), "application/json")
+        failure = {"error": "failed", "message": "Findings failed"}
+        try:
+            failure = json.loads(stdout.strip().splitlines()[-1])
+        except (IndexError, ValueError):
+            pass
+        self.reply(422, json.dumps(failure), "application/json")
+
+    def run_job(self, run, mode, args):
+        proc, gone = self.start_job(run, mode, *args)
         sent, failure = set(), None
         try:
             for line in proc.stdout:
@@ -228,7 +224,6 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             proc.stdout.close()
             proc.wait()
-            shutil.rmtree(run, ignore_errors=True)
 
     def watch_caller(self, proc, gone):
         """Stops the job when the caller hangs up, even while the job writes nothing. The

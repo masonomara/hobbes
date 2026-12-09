@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it } from "vitest";
 import type { Catalog, Finding, SiteAgent } from "../src/site-agent";
-import { seedSite } from "./seed";
+import { seedSite } from "./helpers";
 
 const finding = (key: string, title = key): Finding => ({
   key, displayId: "A11Y-1", domain: "A11Y", system: "Accessibility", title,

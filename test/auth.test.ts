@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it } from "vitest";
-import { addMember, seedSite, seedUser } from "./seed";
+import { addMember, seedSite, seedUser } from "./helpers";
 
 const get = (path: string, cookie?: string) =>
   exports.default.fetch(new Request(`http://example.com${path}`, { headers: cookie ? { Cookie: cookie } : {} }));
