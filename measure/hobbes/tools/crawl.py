@@ -38,6 +38,7 @@ import shutil
 import socketserver
 import subprocess
 import sys
+import tempfile
 import threading
 import urllib.parse
 import urllib.request
@@ -110,9 +111,27 @@ def site_root():
     return f"{p.scheme}://{p.netloc}/"
 
 
-def _fetch(url):
+class Refused(Exception):
+    """A sitemap URL off the site's own host. A hostile sitemap can't send the fetch elsewhere."""
+
+
+def _check_host(url, host):
+    u = urllib.parse.urlsplit(url)
+    if u.scheme not in ("http", "https") or u.netloc.lower() != host.lower():
+        raise Refused(f"refused {u.scheme}://{u.netloc}: not the site's host")
+
+
+def _fetch(url, host):
+    """GET a sitemap on `host` only, following redirects only on `host`."""
+    class SameHost(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            _check_host(newurl, host)
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    _check_host(url, host)
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    return urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
+    opener = urllib.request.build_opener(SameHost)
+    return opener.open(req, timeout=30).read().decode("utf-8", "replace")
 
 
 def _locs(xml):
@@ -132,14 +151,15 @@ def expand_sitemap(root):
     recurse a sitemap *index* (many hosts serve `sitemap.xml` as an index of
     child sitemaps), so we expand it here. Fetch the index, follow each child,
     collect every non-sitemap <loc>. Returns (sorted unique pages, note)."""
-    idx = _fetch(root + "sitemap.xml")
+    host = urllib.parse.urlsplit(root).netloc
+    idx = _fetch(root + "sitemap.xml", host)
     top = _locs(idx)
     pages, notes = [], []
     if "<sitemapindex" in idx:
         for child in top:
             if child.lower().rstrip("/").split("?")[0].endswith(".xml") or "sitemap" in child.lower():
                 try:
-                    pages += [u for u in _locs(_fetch(child)) if _is_page(u)]
+                    pages += [u for u in _locs(_fetch(child, host)) if _is_page(u)]
                 except Exception as e:
                     notes.append(f"child sitemap failed ({child.split('/')[-1].split('?')[0]}): {e}")
             elif _is_page(child):
@@ -174,11 +194,24 @@ def serve_flat_sitemap(pages):
     return httpd, f"http://127.0.0.1:{httpd.server_address[1]}/sitemap.xml"
 
 
-def pin_regex(pages):
-    """A PCRE that matches exactly the sitemap pages (optional trailing slash).
+PIN_REGEX_BYTES = 64 * 1024
+
+
+def pin_regexes(pages):
+    """PCREs that together match exactly the sitemap pages (optional trailing slash).
     With --regex-filtering-only-for-pages this pins crawled *pages* to the sitemap
-    set — no link-discovery wander — while assets still load for analysis."""
-    return "^(" + "|".join(re.escape(u) for u in pages) + ")/?$"
+    set — no link-discovery wander — while assets still load for analysis. Split so
+    no one regex nears Linux's 128 KiB limit on a single argument or line."""
+    chunks, chunk, size = [], [], 0
+    for u in pages:
+        e = re.escape(u)
+        if chunk and size + len(e.encode()) + 1 > PIN_REGEX_BYTES:
+            chunks.append(chunk)
+            chunk, size = [], 0
+        chunk.append(e)
+        size += len(e.encode()) + 1
+    chunks.append(chunk)
+    return ["^(" + "|".join(c) + ")/?$" for c in chunks]
 
 
 def run_crawl(fresh, cache, full=False):
@@ -188,7 +221,8 @@ def run_crawl(fresh, cache, full=False):
     if not shutil.which(BIN):
         sys.exit(f"✗ {BIN} not found — install: brew install janreges/tap/siteone-crawler")
     root = site_root()
-    host = urllib.parse.urlparse(root).netloc
+    # The hostname alone: with a port, SiteOne crawls the pages but its security analyzer skips them.
+    host = urllib.parse.urlparse(root).hostname
 
     print(f"… expanding sitemap for {root}", file=sys.stderr, flush=True)
     try:
@@ -214,10 +248,14 @@ def run_crawl(fresh, cache, full=False):
     # The default tmp/ text dump stays off. Seed from the localhost flat sitemap.
     # Pin pages to the chosen set. Allow crawling/asset-loading on the real domain.
     report = cache.parent / "crawl-report.html"
-    cmd = [BIN, f"--url={seed}",
+    # The pinning regexes go in a config file, not argv: every sitemap page can be thousands
+    # of URLs. It's kept out of raw/, which is the job's output.
+    pins = tempfile.NamedTemporaryFile("w", suffix=".conf", delete=False)
+    pins.write("".join(f"--include-regex={r}\n" for r in pin_regexes(pages)))
+    pins.close()
+    cmd = [BIN, f"--url={seed}", f"--config-file={pins.name}",
            f"--allowed-domain-for-crawling={host}",
            "--allowed-domain-for-external-files=*",
-           f"--include-regex={pin_regex(pages)}",
            f"--max-visited-urls={len(pages) * 2 + 1000}",
            "--output=json", f"--output-json-file={cache}",
            f"--output-html-report={report}",
@@ -227,6 +265,7 @@ def run_crawl(fresh, cache, full=False):
         r = subprocess.run(cmd, stdout=subprocess.DEVNULL)
     finally:
         httpd.shutdown()
+        Path(pins.name).unlink()
     if r.returncode != 0 or not cache.exists():
         sys.exit(f"✗ crawl failed (exit {r.returncode}).")
     data = json.loads(cache.read_text())
