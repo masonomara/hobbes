@@ -6,8 +6,8 @@ Diff review of branch `phase-1-url-scan/findings-catalog` against `main`, checke
 
 **Checks at review time**
 
-- `python3 -m unittest discover -s measure/tests` passes (53 tests).
-- `npm run typecheck`, `npm test`, and `measure/tests/smoke.sh` were not rerun. The plan records them passing on 2026-12-09 (Phase 4).
+- `python3 -m unittest discover -s measure/tests` passes (53 tests). `npm run typecheck` passes. `npm test` passes (35 tests).
+- `measure/tests/smoke.sh` was not rerun. The plan records it passing on 2026-12-09 (Phase 4).
 
 ## Findings
 
