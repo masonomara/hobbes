@@ -10,8 +10,8 @@ server.py — the measurement container's HTTP contract. One job at a time.
 /findings takes the raw/ files a catalog reads (crawl.json, and <slug>-<device>.psi.json,
 .axe.json, .seo.json) and answers 200 with findings.json ({"systems", "findings",
 "markdown"}), 400 for a bad body, 409 while a job runs, or 422 with {"error", "message"}
-when the catalog can't be built (no crawl.json). It's one reply, not a stream. The body
-may be up to 64 MiB.
+when the catalog can't be built (no crawl.json) or takes over FINDINGS_TIMEOUT. It's one
+reply, not a stream. The body may be up to 64 MiB.
 
 /lab and /site answer with NDJSON: {"file", "text"} for each file in raw/ (Lighthouse runs as they
 land, the rest when the job ends), then {"done": {"versions"}} or {"error", "message"}.
@@ -40,6 +40,7 @@ VERSIONS_FILE = HERE / "versions.json"
 MAX_BODY = 64 * 1024
 MAX_FINDINGS_BODY = 64 * 1024 * 1024
 MAX_PAGES = 10
+FINDINGS_TIMEOUT = 60   # seconds. A catalog takes about one
 # \w is Unicode-aware, so it covers every str.isalnum() character psi.slug keeps.
 FILE_NAME = re.compile(r"[\w-]{1,120}\.(psi|axe|seo)\.json|crawl\.json")
 
@@ -164,12 +165,23 @@ class Handler(BaseHTTPRequestHandler):
             for name, text in files.items():
                 (run / "raw" / name).write_text(text)
             env = {**os.environ, "HOBBES_TOML": str(run / "hobbes.toml")}
-            proc = subprocess.run([sys.executable, str(JOB), "findings", str(run)],
-                                  stdout=subprocess.PIPE, text=True, env=env)
+            proc = subprocess.Popen([sys.executable, str(JOB), "findings", str(run)],
+                                    stdout=subprocess.PIPE, text=True, env=env, start_new_session=True)
+            gone = threading.Event()
+            threading.Thread(target=self.watch_caller, args=(proc, gone), daemon=True).start()
+            try:
+                stdout, _ = proc.communicate(timeout=FINDINGS_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                stop(proc)
+                proc.communicate()
+                failure = {"error": "timeout", "message": f"Findings took over {FINDINGS_TIMEOUT} s"}
+                return self.reply(422, json.dumps(failure), "application/json")
+            if gone.is_set():
+                return
             out = run / "findings.json"
             if proc.returncode == 0 and out.exists():
                 return self.reply(200, out.read_text(), "application/json")
-            lines = proc.stdout.strip().splitlines()
+            lines = stdout.strip().splitlines()
             failure = {"error": "failed", "message": "Findings failed"}
             try:
                 failure = json.loads(lines[-1])
@@ -218,7 +230,10 @@ class Handler(BaseHTTPRequestHandler):
         """Stops the job when the caller hangs up, even while the job writes nothing. The
         request is read in full, so the socket turns readable only at EOF."""
         while proc.poll() is None and not gone.is_set():
-            readable, _, _ = select.select([self.connection], [], [], 0.5)
+            try:
+                readable, _, _ = select.select([self.connection], [], [], 0.5)
+            except OSError:
+                return   # the handler closed the socket, which it does only after the job ends
             try:
                 hung_up = readable and not self.connection.recv(1, socket.MSG_PEEK)
             except OSError:
@@ -230,17 +245,18 @@ class Handler(BaseHTTPRequestHandler):
 
 def stop(proc):
     """SIGTERM to the job's whole group, so Puppeteer can close Chrome, and wait until every
-    process in it has exited. SIGKILL what's left after 10 s."""
+    process in it has exited. SIGKILL what's left after 10 s. macOS answers EPERM, not ESRCH,
+    for a group whose processes are all zombies, so both mean nothing is left to stop."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
             os.killpg(proc.pid, sig)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             return
         for _ in range(100):
             proc.poll()   # reap job.py, or it would keep the group alive
             try:
                 os.killpg(proc.pid, 0)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 return
             time.sleep(0.1)
 

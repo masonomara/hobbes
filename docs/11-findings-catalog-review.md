@@ -27,7 +27,7 @@ Diff review of branch `phase-1-url-scan/findings-catalog` against `main`, checke
 
 4. **`/findings` has no timeout and no hang-up watch.** `measure/server.py:162`. `subprocess.run` waits forever, and `run_findings` doesn't use `watch_caller`. A catalog that hangs (for example on a huge `crawl.json`) holds the busy lock, so every later `/lab`, `/site`, and `/findings` call gets `409` until the container restarts. The plan expects about a second per call, so a short timeout would cost nothing.
 
-    - [ ] Files: `measure/server.py`, `measure/tests/test_server.py`. Check: unit tests: a slow catalog gets `422` and frees the lock; a caller that hangs up stops the job and its children.
+    - [x] Files: `measure/server.py`, `measure/tests/test_server.py`. Check: unit tests: a slow catalog gets `422` and frees the lock; a caller that hangs up stops the job and its children. The timeout is 60 s (`FINDINGS_TIMEOUT`) and answers `422` with `error: timeout`. Two fixes came with it: `watch_caller` returns when `select` fails on the closed socket (it used to die with an `EBADF` traceback after every job), and `stop()` treats macOS's `EPERM` for an all-zombie group as done, which made the timeout test flaky.
 
 5. **A file that isn't valid JSON gives a generic `422`.** `measure/server.py:162-174`. `validate_files` doesn't parse the values, so a corrupt `.psi.json` crashes `job.py` with a traceback on stderr, and the reply is `{"error": "failed", "message": "Findings failed"}`, with no file name. The plan lists `400` for a bad body. A caller can't tell a bad upload from a catalog bug.
 
