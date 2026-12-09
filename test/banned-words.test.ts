@@ -29,6 +29,10 @@ describe("bannedWords", () => {
     expect(bannedWords(text)).toEqual([word]);
   });
 
+  it.each(["com\u00adpliant", "com\u200bpliant"])("sees through the invisible character in %j", (text) => {
+    expect(bannedWords(text)).toEqual(["compliant"]);
+  });
+
   it("lists every hit in order", () => {
     expect(bannedWords("Guaranteed ADA-proof and compliant")).toEqual(["Guaranteed", "ADA-proof", "compliant"]);
   });

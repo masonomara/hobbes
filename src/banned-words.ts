@@ -15,7 +15,10 @@ const BANNED = new RegExp(
   "giu",
 );
 
-/** Every banned word in the text, as written. Text goes out only when this is empty. */
+// Characters a reader can't see, such as soft hyphens and zero-width spaces. They could split a banned word.
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
+
+/** Every banned word in the text, as the reader sees it. Text goes out only when this is empty. */
 export function bannedWords(text: string): string[] {
-  return text.match(BANNED) ?? [];
+  return text.replace(INVISIBLE, "").match(BANNED) ?? [];
 }

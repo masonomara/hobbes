@@ -15,7 +15,7 @@ Diff review of branch `phase-1-url-scan/banned-word-list` against `main`, checke
     - [x] Files: `src/banned-words.ts`, `test/banned-words.test.ts`. Check: unit tests: "WCAG 2.2 Level AA certified", "WCAG 2.2 level AA certification", and the reverse, "certified to WCAG 2.2 AA", are hits.
 
 2. **An invisible character inside a word hides it (minor).** `src/banned-words.ts:6-7`. "compliant" with a soft hyphen or a zero-width space in it returns `[]` (checked), though a reader sees the banned word. The plan has callers scan text "as the reader sees it", and nothing strips these characters. It is most likely in text copied from a customer's page.
-    - [ ] Files: `src/banned-words.ts`, `test/banned-words.test.ts`. Check: unit tests: "compliant" with a soft hyphen or a zero-width space in it is a hit.
+    - [x] Files: `src/banned-words.ts`, `test/banned-words.test.ts`. Check: unit tests: "compliant" with a soft hyphen or a zero-width space in it is a hit.
 
 ### Missed tasks and gaps
 
