@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import sys
@@ -28,12 +29,14 @@ def doc(perf, lcp_ms=None, a11y=1.0):
     }}
 
 
-class Capture(unittest.TestCase):
+class TmpRaw(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.raw = Path(self.tmp.name)
         self.addCleanup(self.tmp.cleanup)
 
+
+class Capture(TmpRaw):
     def test_one_strategy_writes_five_runs_and_a_median_and_nothing_for_the_other(self):
         scores = iter([0.9, 0.5, 0.7, 0.8, 0.6])
         landed = []
@@ -62,12 +65,7 @@ class Capture(unittest.TestCase):
         self.assertFalse(psi.cache_path(self.raw, URLS[0][1], "mobile").exists())
 
 
-class Ranges(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.raw = Path(self.tmp.name)
-        self.addCleanup(self.tmp.cleanup)
-
+class Ranges(TmpRaw):
     def write_runs(self, docs):
         for i, d in enumerate(docs):
             psi.run_cache_path(self.raw, URLS[0][1], "mobile", i).write_text(json.dumps(d))
@@ -99,26 +97,23 @@ class Ranges(unittest.TestCase):
         self.assertEqual(lcp["runs"], 4)
         self.assertEqual((lcp["low"], lcp["high"]), (2.0, 5.0))
 
-    def test_ranges_median_equals_median_run_score_when_a_run_is_lost(self):
-        docs = [doc(s) for s in (0.5, 0.6, 0.8, 0.9)]
+    def assert_ranges_median_is_median_run_score(self, scores):
+        docs = [doc(s) for s in scores]
         self.write_runs(docs)
         r = psi.ranges(self.raw, URLS, "mobile")["Home — mobile"]["perf"]["median"]
         mr = psi.score(psi.median_run(docs)["lighthouseResult"], "performance")
         self.assertEqual(r, mr)
+
+    def test_ranges_median_equals_median_run_score_when_a_run_is_lost(self):
+        self.assert_ranges_median_is_median_run_score((0.5, 0.6, 0.8, 0.9))
 
     def test_ranges_median_equals_median_run_score_when_a_run_has_no_score(self):
-        docs = [doc(s) for s in (None, 0.5, 0.6, 0.8, 0.9)]
-        self.write_runs(docs)
-        r = psi.ranges(self.raw, URLS, "mobile")["Home — mobile"]["perf"]["median"]
-        mr = psi.score(psi.median_run(docs)["lighthouseResult"], "performance")
-        self.assertEqual(r, mr)
+        self.assert_ranges_median_is_median_run_score((None, 0.5, 0.6, 0.8, 0.9))
 
 
-class SeoFetch(unittest.TestCase):
+class SeoFetch(TmpRaw):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.raw = Path(self.tmp.name)
-        self.addCleanup(self.tmp.cleanup)
+        super().setUp()
         self.challenge = (HERE / "fixtures" / "challenge-cloudflare.html").read_bytes()
 
     def test_a_200_challenge_page_raises_and_is_not_cached(self):
@@ -135,14 +130,12 @@ class SeoFetch(unittest.TestCase):
         self.assertEqual(list(self.raw.glob("*.seo.json")), [])
 
     def test_a_403_challenge_page_raises(self):
-        import io
         err = urllib.error.HTTPError("https://example.test/", 403, "Forbidden", {}, io.BytesIO(self.challenge))
         with mock.patch.object(seo.urllib.request, "urlopen", side_effect=err):
             with self.assertRaises(Challenged):
                 seo.fetch("https://example.test/", True, self.raw)
 
     def test_a_plain_404_is_still_just_a_page_issue(self):
-        import io
         err = urllib.error.HTTPError("https://example.test/x", 404, "Not Found", {}, io.BytesIO(b"<title>Not found</title>"))
         with mock.patch.object(seo.urllib.request, "urlopen", side_effect=err):
             self.assertIsNone(seo.fetch("https://example.test/x", True, self.raw))

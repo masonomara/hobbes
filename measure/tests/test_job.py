@@ -18,13 +18,15 @@ URL = "https://example.test/"
 AXE = json.dumps({"axe": {"violations": []}, "_page": {"status": 200, "title": "Home", "html": "<html></html>"}})
 
 
-class Lab(unittest.TestCase):
+class RunDir(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.run_dir = Path(self.tmp.name)
         (self.run_dir / "raw").mkdir()
 
+
+class Lab(RunDir):
     def lab(self, runs, axe=None):
         def capture(raw, urls, fresh, strategies, on_run):
             for i in range(runs):
@@ -56,25 +58,17 @@ class Lab(unittest.TestCase):
             self.lab(job.MIN_RUNS, failed)
 
 
-class Site(unittest.TestCase):
+class Site(RunDir):
     def test_a_page_with_no_seo_fetch_fails_the_job(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "raw").mkdir()
-            with mock.patch.object(seo, "fetch", return_value=None), \
-                 mock.patch.object(seo, "site_file", return_value="✓"), \
-                 mock.patch.object(job.crawl, "capture") as crawl:
-                with self.assertRaises(job.Failed):
-                    job.site(Path(tmp))
-            crawl.assert_not_called()
+        with mock.patch.object(seo, "fetch", return_value=None), \
+             mock.patch.object(seo, "site_file", return_value="✓"), \
+             mock.patch.object(job.crawl, "capture") as crawl:
+            with self.assertRaises(job.Failed):
+                job.site(self.run_dir)
+        crawl.assert_not_called()
 
 
-class Findings(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.run_dir = Path(self.tmp.name)
-        (self.run_dir / "raw").mkdir()
-
+class Findings(RunDir):
     def test_without_crawl_json_the_job_fails(self):
         with self.assertRaises(job.Failed):
             job.findings(self.run_dir)

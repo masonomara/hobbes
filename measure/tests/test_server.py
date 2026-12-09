@@ -17,6 +17,18 @@ import server
 
 LAB_BODY = {"device": "mobile", "pages": [{"url": "https://example.test/", "label": "Home"}]}
 
+
+def labeled(body, label):
+    """body with one page whose label tells FAKE_JOB how to behave."""
+    return {**body, "pages": [{"url": "https://example.test/", "label": label}]}
+
+
+def wait_for(condition, seconds=5):
+    for _ in range(int(seconds / 0.05)):
+        if condition():
+            return
+        time.sleep(0.05)
+
 # A stand-in for hobbes/tools/job.py: `fake_job.py <mode> <run_dir> [device]`.
 FAKE_JOB = """
 import json, sys, time
@@ -88,7 +100,7 @@ class Validation(unittest.TestCase):
         self.assertEqual(tomllib.loads(toml)["cycle"]["sample_path"], "/products/")
 
 
-FINDINGS_BODY = {**{"pages": LAB_BODY["pages"]}, "files": {"crawl.json": "{}", "a-mobile.psi.json": "{}"}}
+FINDINGS_BODY = {"pages": LAB_BODY["pages"], "files": {"crawl.json": "{}", "a-mobile.psi.json": "{}"}}
 
 
 class Http(unittest.TestCase):
@@ -99,11 +111,8 @@ class Http(unittest.TestCase):
         job.write_text(FAKE_JOB)
         versions = Path(self.tmp.name) / "versions.json"
         versions.write_text('{"lighthouse": "13.7.0"}')
-        self.patches = [(server, "JOB", job), (server, "VERSIONS_FILE", versions)]
-        self.saved = [(o, n, getattr(o, n)) for o, n, _ in self.patches]
-        for o, n, v in self.patches:
-            setattr(o, n, v)
-        self.addCleanup(lambda: [setattr(o, n, v) for o, n, v in self.saved])
+        self.enterContext(mock.patch.object(server, "JOB", job))
+        self.enterContext(mock.patch.object(server, "VERSIONS_FILE", versions))
         self.httpd = server.make_server(0)
         self.port = self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -115,6 +124,13 @@ class Http(unittest.TestCase):
         c.request("POST", path, body if raw else json.dumps(body), {"Content-Type": "application/json"})
         r = c.getresponse()
         return r.status, r.read().decode()
+
+    def start_slow_lab(self):
+        """A /lab job that holds the lock for about 2 s. Join the returned thread."""
+        first = threading.Thread(target=self.post, args=("/lab", labeled(LAB_BODY, "slow")))
+        first.start()
+        wait_for(server.busy.locked)
+        return first
 
     def test_findings_rejects_bad_file_names_and_values(self):
         for name in ("../x.psi.json", "a/b.psi.json", "x.txt", "中" * 120 + ".psi.json"):
@@ -157,13 +173,7 @@ class Http(unittest.TestCase):
         self.assertEqual(sorted(json.loads(text)), ["findings", "markdown", "systems"])
 
     def test_findings_while_a_job_runs_is_409(self):
-        slow = {**LAB_BODY, "pages": [{"url": "https://example.test/", "label": "slow"}]}
-        first = threading.Thread(target=self.post, args=("/lab", slow))
-        first.start()
-        for _ in range(100):
-            if server.busy.locked():
-                break
-            time.sleep(0.05)
+        first = self.start_slow_lab()
         self.assertEqual(self.post("/findings", FINDINGS_BODY)[0], 409)
         first.join()
 
@@ -187,19 +197,12 @@ class Http(unittest.TestCase):
         self.assertEqual(len(events), 3)
 
     def test_a_failed_job_ends_with_its_error_and_no_done(self):
-        body = {**LAB_BODY, "pages": [{"url": "https://example.test/", "label": "challenge"}]}
-        status, text = self.post("/lab", body)
+        status, text = self.post("/lab", labeled(LAB_BODY, "challenge"))
         events = [json.loads(line) for line in text.splitlines()]
         self.assertEqual(events, [{"error": "challenge", "message": "blocked"}])
 
     def test_a_second_job_while_one_runs_gets_409(self):
-        slow = {**LAB_BODY, "pages": [{"url": "https://example.test/", "label": "slow"}]}
-        first = threading.Thread(target=self.post, args=("/lab", slow))
-        first.start()
-        for _ in range(100):
-            if server.busy.locked():
-                break
-            time.sleep(0.05)
+        first = self.start_slow_lab()
         self.assertEqual(self.post("/lab", LAB_BODY)[0], 409)
         first.join()
         self.assertEqual(self.post("/lab", LAB_BODY)[0], 200)
@@ -212,35 +215,24 @@ class Http(unittest.TestCase):
     def hang_up(self, path, body):
         pid_file = Path(self.tmp.name) / "child.pid"
         pid_file.unlink(missing_ok=True)
-        os.environ["FAKE_CHILD_PID"] = str(pid_file)
-        self.addCleanup(os.environ.pop, "FAKE_CHILD_PID", None)
-        data = json.dumps({**body, "pages": [{"url": "https://example.test/", "label": "silent"}]}).encode()
+        self.enterContext(mock.patch.dict(os.environ, FAKE_CHILD_PID=str(pid_file)))
+        data = json.dumps(labeled(body, "silent")).encode()
         s = socket.create_connection(("127.0.0.1", self.port))
         s.sendall(f"POST {path} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n".encode()
                   + f"Content-Length: {len(data)}\r\n\r\n".encode() + data)
-        for _ in range(100):
-            if pid_file.exists() and pid_file.read_text():
-                break
-            time.sleep(0.05)
+        wait_for(lambda: pid_file.exists() and pid_file.read_text())
         child = int(pid_file.read_text())
         s.close()
-        for _ in range(200):
-            if not server.busy.locked() and not alive(child):
-                break
-            time.sleep(0.05)
+        wait_for(lambda: not server.busy.locked() and not alive(child), seconds=10)
         self.assertFalse(alive(child))
         self.assertEqual(self.post(path, body)[0], 200)
 
     def test_findings_that_run_too_long_get_422_and_free_the_lock(self):
-        slow = {**FINDINGS_BODY, "pages": [{"url": "https://example.test/", "label": "slow"}]}
         with mock.patch.object(server, "FINDINGS_TIMEOUT", 0.5):
-            status, text = self.post("/findings", slow)
+            status, text = self.post("/findings", labeled(FINDINGS_BODY, "slow"))
         self.assertEqual(status, 422)
         self.assertEqual(json.loads(text)["error"], "timeout")
-        for _ in range(100):
-            if not server.busy.locked():
-                break
-            time.sleep(0.05)
+        wait_for(lambda: not server.busy.locked())
         self.assertEqual(self.post("/findings", FINDINGS_BODY)[0], 200)
 
 
