@@ -33,7 +33,7 @@ sys.path.insert(0, str(TOOLS))
 from crawl import count_for, detail_rows, header_set, rollup_texts, table_rows
 
 # Reuse the capture tools' logic so findings can't drift from the scorecard.
-from psi import DEFAULT_URLS, a11y_audit_failed
+from psi import DEFAULT_URLS, a11y_audit_failed, slug as psi_slug
 from psi import cache_path as psi_cache
 from seo import OG_REQUIRED, Page, head_ok
 from seo import cache_path as seo_cache
@@ -187,6 +187,16 @@ def load_psi(raw):
             if f.exists():
                 lh = json.loads(f.read_text()).get("lighthouseResult", {})
                 out[(label, strat)] = lh
+    return out
+
+
+def load_axe(raw):
+    out = {}
+    for label, url in DEFAULT_URLS:
+        for strat in STRATS:
+            f = raw / f"{psi_slug(url)}-{strat}.axe.json"
+            if f.exists():
+                out[(label, strat)] = json.loads(f.read_text()).get("axe", {})
     return out
 
 
@@ -372,6 +382,63 @@ def a11y_findings(psi, crawl):
                     key="a11y/siteone/prevalence",
                 )
             )
+    return out
+
+
+def _axe_target(node):
+    # A target entry is a list of selectors when the node is inside a shadow root or an iframe.
+    return " ".join(
+        t if isinstance(t, str) else " >>> ".join(t) for t in node.get("target", [])
+    )
+
+
+def axe_findings(axe, psi):
+    """Rules the full axe-core pass failed that Lighthouse's accessibility category doesn't run.
+    Lighthouse's rules stay in a11y_findings, so each rule is reported once."""
+    lh_rules = {
+        ref["id"]
+        for lh in psi.values()
+        for ref in lh.get("categories", {}).get("accessibility", {}).get("auditRefs", [])
+    }
+    agg = {}
+    for (label, strat), res in axe.items():
+        for v in res.get("violations", []):
+            if v["id"] in lh_rules:
+                continue
+            e = agg.setdefault(
+                v["id"],
+                {"pages": set(), "nodes": {}, "help": v.get("help", ""),
+                 "desc": v.get("description", "")},
+            )
+            e["pages"].add(f"{label} — {strat}")
+            for n in v.get("nodes", []):
+                e["nodes"][_axe_target(n)] = (n.get("html") or "").strip()
+    out = []
+    for rule in sorted(agg, key=lambda r: (-len(agg[r]["nodes"]), r)):
+        e = agg[rule]
+        what, why = A11Y_KNOW.get(rule, (e["help"] or rule, e["desc"] or "Failing axe-core accessibility check."))
+        nodes = sorted(e["nodes"].items())
+        ev = []
+        for sel, snip in nodes[:3]:
+            ev.append(f"`{trunc(sel, 100)}`")
+            if snip:
+                ev.append(f"  ↳ {trunc(snip, 120)}")
+        if len(nodes) > 3:
+            ev.append(f"(+{len(nodes) - 3} more node(s) — see raw/*.axe.json)")
+        out.append(
+            F(
+                f"{rule} — {len(nodes)} node(s)",
+                what,
+                why,
+                f"axe-core · `{rule}`",
+                "0 failing a11y audits (BASELINE §D)",
+                f"{len(nodes)} node(s), {len(e['pages'])} run(s)",
+                ", ".join(sorted(e["pages"])),
+                "",
+                ev,
+                key=f"a11y/axe/{rule}",
+            )
+        )
     return out
 
 
@@ -1098,7 +1165,7 @@ def catalog(raw):
     """Every finding in raw/, by domain, in Hazel's order. The caller checks for crawl.json."""
     psi, crawl = load_psi(raw), load_crawl(raw)
     return {
-        "A11Y": a11y_findings(psi, crawl),
+        "A11Y": a11y_findings(psi, crawl) + axe_findings(load_axe(raw), psi),
         "SEO": seo_findings(load_seo(raw), crawl),
         "PERF": perf_findings(psi, crawl),
         "SEC": sec_findings(crawl),

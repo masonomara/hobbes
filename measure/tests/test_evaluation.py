@@ -176,5 +176,28 @@ class Systems(Base):
         self.assertEqual(by_key["sec/headers"], "Response headers")
 
 
+class Axe(Base):
+    def test_only_rules_lighthouse_does_not_run_become_findings_after_hazels(self):
+        build_raw(self.raw)
+        before = evaluation.as_json(evaluation.catalog(self.raw))["findings"]
+        before_a11y = [f["displayId"] + f["key"] for f in before if f["domain"] == "A11Y"]
+        violations = [
+            {"id": "button-name", "help": "h", "description": "d",
+             "nodes": [{"target": ["button.x"], "html": "<button>"}]},
+            {"id": "region", "help": "Content in landmarks", "description": "All content belongs in a landmark.",
+             "nodes": [{"target": ["p.a"], "html": "<p>a</p>"},
+                       {"target": [["#host", "p.inner"]], "html": "<p>b</p>"}]},
+        ]
+        psi_slug = psi.cache_path(self.raw, PAGES[0][1], "mobile").name.replace(".psi.json", "")
+        (self.raw / f"{psi_slug}.axe.json").write_text(json.dumps({"axe": {"violations": violations}}))
+        after = evaluation.as_json(evaluation.catalog(self.raw))["findings"]
+        a11y = [f for f in after if f["domain"] == "A11Y"]
+        self.assertEqual([f["displayId"] + f["key"] for f in a11y[:-1]], before_a11y)
+        self.assertEqual(a11y[-1]["key"], "a11y/axe/region")
+        self.assertNotIn("a11y/axe/button-name", [f["key"] for f in after])
+        self.assertIn("#host >>> p.inner", "\n".join(a11y[-1]["evidence"]))
+        self.assertEqual(a11y[-1]["title"], "region — 2 node(s)")
+
+
 if __name__ == "__main__":
     unittest.main()
