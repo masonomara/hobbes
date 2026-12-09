@@ -37,11 +37,11 @@ Diff review of branch `phase-1-url-scan/findings-catalog` against `main`, checke
 
 6. **The repeat test doesn't cover a key the repeated call resolved.** `test/findings.test.ts:68`. The plan's check is "including a key the first call reopened and one it resolved". In the test, `c` is resolved by `r2`, and the call that gets repeated is `r3`, which resolves nothing. Repeating `r2` (or giving `r3` a key to resolve) would cover it.
 
-    - [ ] Files: `test/findings.test.ts`. Check: `npm test`.
+    - [x] No change: the finding is mistaken. `r2` sees `b` and `c` and resolves only `a`. The repeated `r3` sees `a` and `b`, so it reopens `a` and resolves `c` (`c`'s `last_seen_run_id` is `r2`, so `site-agent.ts:186-189` sets `resolved_run_id = r3`). `toEqual(first)` compares whole rows, `resolved_run_id` included. Check: read against `recordFindings`. `npm test` passes.
 
 7. **No test that a run's own `.axe.json` lines up with `load_axe`'s file name for a long URL.** `measure/hobbes/tools/job.py:60` now writes `{psi.slug(url)}-{device}.axe.json`, and `load_axe` reads the same name (`evaluation.py:193-199`). They agree, but the long-URL test (`test_a_long_golden_url_loads_its_own_seo_file`) only covers `.seo.json`. The plan didn't ask for it, so this is a gap, not a miss.
 
-    - [ ] Files: `measure/tests/test_evaluation.py`. Check: the new unit test passes.
+    - [x] Files: `measure/tests/test_evaluation.py`. Check: `test_a_long_golden_url_loads_its_own_axe_file` passes. It names each `.axe.json` after the page's `.psi.json`, as `job.lab` did before `a0d80b7`.
 
 ### Changes outside the plan
 

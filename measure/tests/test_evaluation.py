@@ -154,6 +154,18 @@ class Keys(Base):
                 seo.cache_path(self.raw, url).write_text(json.dumps({"html": f"<p>{label}</p>"}))
             self.assertEqual(evaluation.load_seo(self.raw), {"One": "<p>One</p>", "Two": "<p>Two</p>"})
 
+    def test_a_long_golden_url_loads_its_own_axe_file(self):
+        base = "https://example.test/" + "a" * 70
+        pages = [("One", base + "1"), ("Two", base + "2")]
+        self.raw.mkdir(parents=True)
+        with mock.patch.object(evaluation, "DEFAULT_URLS", pages), \
+             mock.patch.object(psi, "golden_path", return_value=pages):
+            for label, url in pages:
+                axe = psi.cache_path(self.raw, url, "mobile").name.replace(".psi.json", ".axe.json")
+                (self.raw / axe).write_text(json.dumps({"axe": {"page": label}}))
+            self.assertEqual(evaluation.load_axe(self.raw),
+                             {("One", "mobile"): {"page": "One"}, ("Two", "mobile"): {"page": "Two"}})
+
     def test_two_pages_with_one_label_keep_both_pages(self):
         pages = [("/products", "https://example.test/products/a"), ("/products", "https://example.test/products/b")]
         self.raw.mkdir(parents=True)
