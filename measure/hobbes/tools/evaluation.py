@@ -36,6 +36,7 @@ from crawl import count_for, detail_rows, header_set, rollup_texts, table_rows
 from psi import DEFAULT_URLS, a11y_audit_failed
 from psi import cache_path as psi_cache
 from seo import OG_REQUIRED, Page, head_ok
+from seo import cache_path as seo_cache
 
 import config
 
@@ -191,8 +192,7 @@ def load_psi(raw):
 def load_seo(raw):
     out = {}
     for label, url in DEFAULT_URLS:
-        slug = "".join(c if c.isalnum() else "_" for c in url)[:80]
-        f = raw / f"{slug}.seo.json"
+        f = seo_cache(raw, url)
         if f.exists():
             out[label] = json.loads(f.read_text()).get("html", "")
     return out
@@ -239,7 +239,7 @@ def parse_page(html):
 
 
 # ── domain extractors: each returns a list of finding dicts ──────────────────
-def F(title, what, why, source, target, measured, golden, site, evidence):
+def F(title, what, why, source, target, measured, golden, site, evidence, *, key):
     return dict(
         title=title,
         what=what,
@@ -250,6 +250,7 @@ def F(title, what, why, source, target, measured, golden, site, evidence):
         golden=golden,
         site=site,
         evidence=evidence,
+        key=key,
     )
 
 
@@ -298,6 +299,7 @@ def a11y_findings(psi, crawl):
                 ", ".join(sorted(e["pages"])),
                 "",
                 ev,
+                key=f"a11y/lighthouse/{rule}",
             )
         )
     # sitewide a11y from the crawl. one finding per SiteOne analysis, carrying the
@@ -337,6 +339,7 @@ def a11y_findings(psi, crawl):
                     "",
                     f"{pages} page(s)" if pages else f"{n} pages crawled",
                     detail_evidence(rows),
+                    key=f"a11y/siteone/{analysis}",
                 )
             )
     else:
@@ -365,6 +368,7 @@ def a11y_findings(psi, crawl):
                         f"{int(r.get('warning') or 0)} warning"
                         for r in acc
                     ],
+                    key="a11y/siteone/prevalence",
                 )
             )
     return out
@@ -399,6 +403,7 @@ def seo_findings(seo_html, crawl):
                 ", ".join(g_desc),
                 f"{len(miss_desc)} / {n}",
                 [p for p in miss_desc] or ["(none sitewide)"],
+                key="seo/description-missing",
             )
         )
 
@@ -451,6 +456,7 @@ def seo_findings(seo_html, crawl):
                 ),
                 f"{len(head_rows)} / {n} pages with heading errors",
                 ev,
+                key="seo/heading-structure",
             )
         )
 
@@ -481,6 +487,7 @@ def seo_findings(seo_html, crawl):
                 ", ".join(g_alt),
                 "",
                 ev,
+                key="seo/image-alt",
             )
         )
 
@@ -513,6 +520,7 @@ def seo_findings(seo_html, crawl):
                 ),
                 f"{len(og_miss)} / {n}",
                 ev,
+                key="seo/open-graph",
             )
         )
 
@@ -534,6 +542,7 @@ def seo_findings(seo_html, crawl):
                 "",
                 "",
                 [f'"{trunc(r.get("title"), 70)}" ×{r.get("count")}' for r in dups],
+                key="seo/title-duplicate",
             )
         )
 
@@ -561,6 +570,7 @@ def seo_findings(seo_html, crawl):
                     f'"{trunc(r.get("description"), 70)}" ×{r.get("count")}'
                     for r in dup_desc
                 ],
+                key="seo/description-duplicate",
             )
         )
 
@@ -578,6 +588,7 @@ def seo_findings(seo_html, crawl):
                 "",
                 "",
                 [f"{r.get('url')} ({r.get('statusCode')})" for r in broken],
+                key="seo/broken-links",
             )
         )
     return out
@@ -725,6 +736,7 @@ def perf_findings(psi, crawl):
             "all golden pages × device",
             "",
             ev,
+            key="perf/lab-score",
         )
     )
 
@@ -807,6 +819,7 @@ def perf_findings(psi, crawl):
                 "golden pages, mobile",
                 "",
                 ev,
+                key=f"perf/lighthouse/{aid}",
             )
         )
 
@@ -831,6 +844,7 @@ def perf_findings(psi, crawl):
                 "",
                 f"{len(rows)} slowest of crawl",
                 ev,
+                key="perf/slowest-urls",
             )
         )
     return out
@@ -867,6 +881,7 @@ def sec_findings(crawl):
                 "",
                 "all responses",
                 ev,
+                key="sec/headers",
             )
         )
     # CORS wildcard, if flagged
@@ -883,6 +898,7 @@ def sec_findings(crawl):
                 "",
                 "flagged responses",
                 [trunc(cors.get("recommendation", ""), 140)],
+                key="sec/cors-wildcard",
             )
         )
     # Brotli
@@ -900,6 +916,7 @@ def sec_findings(crawl):
                 "",
                 f"{no_brotli} / {n}",
                 [f"{no_brotli} page(s) served without Brotli"],
+                key="sec/brotli",
             )
         )
     return out
@@ -949,6 +966,7 @@ def bp_findings(psi, crawl):
                 ", ".join(sorted(e["pages"])),
                 "",
                 ev or ["(see raw/*.psi.json)"],
+                key=f"bp/lighthouse/{aid}",
             )
         )
     # crawl structural. enumerate every flagged row of the best-practices table,
@@ -1011,6 +1029,7 @@ def bp_findings(psi, crawl):
                 "",
                 f"of {n} pages",
                 ev,
+                key=f"bp/siteone/{name.lower().replace(' ', '-')}",
             )
         )
     return out
@@ -1045,41 +1064,13 @@ DOMAINS = [
 ]
 
 
-def main():
-    args = sys.argv[1:]
-    rd = (
-        Path(args[args.index("--run-dir") + 1])
-        if "--run-dir" in args
-        else latest_run_dir()
-    )
-    out = (
-        Path(args[args.index("--out") + 1])
-        if "--out" in args
-        else rd / "02-evaluation.md"
-    )
-    raw = rd / "raw"
-    if not raw.is_dir():
-        sys.exit(f"✗ no raw/ in {rd}")
-
-    psi = load_psi(raw)
-    seo_html = load_seo(raw)
-    crawl = load_crawl(raw)
-    if crawl is None:
-        sys.exit(f"✗ no crawl.json in {raw}")
-
-    sections = {
-        "A11Y": a11y_findings(psi, crawl),
-        "SEO": seo_findings(seo_html, crawl),
-        "PERF": perf_findings(psi, crawl),
-        "SEC": sec_findings(crawl),
-        "BP": bp_findings(psi, crawl),
-    }
-
+def render(sections, name):
+    """Hazel's 02-evaluation.md, unchanged."""
     site = urllib.parse.urlparse(DEFAULT_URLS[0][1])
     stamp = config.stamp()
     total = sum(len(v) for v in sections.values())
     L = [
-        f"# Findings — {rd.name}",
+        f"# Findings — {name}",
         "",
         f"Site: {site.scheme}://{site.netloc}/ · Generated {stamp} by `hobbes/tools/evaluation.py` from `raw/`.",
         "",
@@ -1099,9 +1090,56 @@ def main():
         for i, f in enumerate(items, 1):
             L += [""]
             L += render_finding(f"{key}-{i}", f)
-    report = "\n".join(L) + "\n"
+    return "\n".join(L) + "\n"
+
+
+def catalog(raw):
+    """Every finding in raw/, by domain, in Hazel's order. The caller checks for crawl.json."""
+    psi, crawl = load_psi(raw), load_crawl(raw)
+    return {
+        "A11Y": a11y_findings(psi, crawl),
+        "SEO": seo_findings(load_seo(raw), crawl),
+        "PERF": perf_findings(psi, crawl),
+        "SEC": sec_findings(crawl),
+        "BP": bp_findings(psi, crawl),
+    }
+
+
+def as_json(sections):
+    return {
+        "findings": [
+            {"key": f["key"], "displayId": f"{d}-{i}", "domain": d,
+             **{k: f[k] for k in ("title", "what", "why", "source", "target",
+                                  "measured", "golden", "site", "evidence")}}
+            for d, _, _ in DOMAINS for i, f in enumerate(sections[d], 1)
+        ],
+    }
+
+
+def main():
+    args = sys.argv[1:]
+    rd = (
+        Path(args[args.index("--run-dir") + 1])
+        if "--run-dir" in args
+        else latest_run_dir()
+    )
+    out = (
+        Path(args[args.index("--out") + 1])
+        if "--out" in args
+        else rd / "02-evaluation.md"
+    )
+    raw = rd / "raw"
+    if not raw.is_dir():
+        sys.exit(f"✗ no raw/ in {rd}")
+
+    if load_crawl(raw) is None:
+        sys.exit(f"✗ no crawl.json in {raw}")
+
+    sections = catalog(raw)
+    report = render(sections, rd.name)
     out.write_text(report)
     print(report)
+    total = sum(len(v) for v in sections.values())
     print(f"→ {total} findings written to {out}", file=sys.stderr)
 
 

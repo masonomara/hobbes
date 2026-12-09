@@ -397,8 +397,8 @@ Only one run is queued or running per site (`startAnalysis()`), and a run must b
 
 ### Phase 1: Port the catalog
 - [x] Copy Hazel's `evaluation.py` into `measure/hobbes/tools/`, unedited, in its own commit
-- [ ] Write `test_evaluation.py`'s `raw/` builder and the parity test
-- [ ] Keys, `catalog()`, `render()`, `as_json()`, and `load_seo` via `seo.cache_path`, test first
+- [x] Write `test_evaluation.py`'s `raw/` builder and the parity test
+- [x] Keys, `catalog()`, `render()`, `as_json()`, and `load_seo` via `seo.cache_path`, test first
 - [ ] `systems.py` and `system` in `as_json()`, test first
 - [ ] `axe_findings`, test first
 
