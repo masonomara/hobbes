@@ -24,7 +24,7 @@ Diff review of branch `phase-1-url-scan/measurement-container` against `main`, c
 
 3. **A job where every Lighthouse run fails still ends with `done`.** `measure/hobbes/tools/psi.py:204-205` skips a page with no runs, and `job.py:34-46` carries on. For the `403` page in item 2, the stream was `.axe.json` (axe results for the block page), `ranges-mobile.json`, then `done` (*reproduced*). A blocked page is reported as a successful run, against D5. A page with 1 of 5 runs also ends with `done`. `/site` does the same when `seo.fetch` returns `None` for a page (`seo.py:135`).
 
-    - [ ] Files: `measure/hobbes/tools/job.py`, `measure/tests/test_job.py` (new). Check: unit tests: a page with too few runs, or no SEO fetch, fails the job.
+    - [x] Files: `measure/hobbes/tools/job.py`, `measure/tests/test_job.py` (new). Check: unit tests: a page with too few runs, or no SEO fetch, fails the job.
 
 4. **The axe pass scores Chrome's error page when the URL doesn't load.** `measure/lab.mjs:26-27` ignores the Lighthouse result. For an unresolvable host it exits `0` with violations for `chrome-error://chromewebdata/` (*reproduced*), and `job.py:39-45` saves them as the page's `.axe.json`.
 

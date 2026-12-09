@@ -9,7 +9,8 @@ job.py — one measurement job inside the container, run by server.py.
 Reads the golden path from $HOBBES_TOML and writes into <run_dir>/raw/, the same files
 Hazel's cycle writes. stdout carries one JSON event per line: {"file": name} as each
 Lighthouse run lands, or {"error": "challenge", "message": ...} when a challenge page
-stood in for a page. Exit 3 on a challenge, 1 on any other failure.
+stood in for a page, or {"error": "failed", "message": ...} when a page couldn't be
+measured. Exit 3 on a challenge, 1 on any other failure.
 """
 
 import json
@@ -25,6 +26,14 @@ import crawl
 import psi
 import seo
 
+# Fewer successful Lighthouse runs than this for a page fails the job: a median of one or two
+# runs isn't the comparable number the 5 runs are for.
+MIN_RUNS = 3
+
+
+class Failed(Exception):
+    """A page couldn't be measured. The job fails rather than report part of it."""
+
 
 def emit(path):
     print(json.dumps({"file": path.name}), flush=True)
@@ -33,7 +42,12 @@ def emit(path):
 def lab(run, device):
     raw = run / "raw"
     urls = config.golden_path()
-    psi.capture(raw, urls, True, strategies=(device,), on_run=emit)
+    for page in urls:
+        psi.capture(raw, [page], True, strategies=(device,), on_run=emit)
+        url = page[1]
+        runs = sum(psi.run_cache_path(raw, url, device, i).exists() for i in range(psi.RUNS))
+        if runs < MIN_RUNS:
+            raise Failed(f"{url}: {runs} of {psi.RUNS} Lighthouse runs succeeded")
     for _label, url in urls:
         r = psi.run_lab("axe", url, device, 150)
         r.check_returncode()
@@ -49,6 +63,9 @@ def site(run):
     raw = run / "raw"
     urls = config.golden_path()
     seo.capture(raw, urls, True)
+    missing = [url for _label, url in urls if not seo.cache_path(raw, url).exists()]
+    if missing:
+        raise Failed(f"Couldn't fetch {', '.join(missing)}")
     crawl.capture(raw, True, False)
 
 
@@ -60,6 +77,9 @@ def main():
     except challenge.Challenged as e:
         print(json.dumps({"error": "challenge", "message": str(e)}), flush=True)
         sys.exit(3)
+    except Failed as e:
+        print(json.dumps({"error": "failed", "message": str(e)}), flush=True)
+        sys.exit(1)
     except Exception:
         traceback.print_exc()
         sys.exit(1)
