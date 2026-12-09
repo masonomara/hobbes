@@ -86,7 +86,7 @@ Added under the item in `docs/04-scope.md`, with the two rules under "What a hit
 
 ## Risks
 
-- **False alarms, accepted.** "Canada proof", "rankings aren't guaranteed", and Lighthouse's own "spec-compliant" deprecation message are all hits.
+- **False alarms, accepted.** "Canada proof", "rankings aren't guaranteed", and Lighthouse's own "spec-compliant" deprecation message are all hits. That message doesn't reach a finding today: `evaluation.py` keeps only the item's source URL for that audit.
 - **It matches words, not meaning.** "Your site meets every ADA rule" passes. The fix agent's standing rules must cover that (`docs/02-competitors-research.md`).
 
 ## Checklist

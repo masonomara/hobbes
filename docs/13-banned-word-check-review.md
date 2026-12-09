@@ -31,7 +31,7 @@ Every task in the plan's checklist is done, and `src/banned-words.ts` matches th
     - [x] Files: `docs/04-scope.md`. Check: read the new rule against the title fallbacks in `evaluation.py`.
 
 6. **A listed risk doesn't happen today (doc only).** `docs/12-banned-word-check-plan.md:89` says Lighthouse's "spec-compliant" deprecation message is a hit. The function does match it, but `evaluation.py:1021` takes only the item's source URL for that audit, so the message never reaches a finding.
-    - [ ] Files: `docs/12-banned-word-check-plan.md`. Check: read against `evaluation.py:1019-1024`.
+    - [x] Files: `docs/12-banned-word-check-plan.md`. Check: read against `evaluation.py:1019-1024`.
 
 ### Changes outside the plan
 
