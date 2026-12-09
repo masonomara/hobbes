@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""
+server.py — the measurement container's HTTP contract. One job at a time.
+
+  GET  /health   200
+  POST /lab      {"device": "mobile"|"desktop", "pages": [{"url", "label"?}]}
+  POST /site     {"pages": [...], "sample_path"?: "/products/"}
+
+A job answers with NDJSON: {"file", "text"} for each file in raw/ (Lighthouse runs as they
+land, the rest when the job ends), then {"done": {"versions"}} or {"error", "message"}.
+A stream that ends with neither means the container died.
+"""
+
+import json
+import os
+import select
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+JOB = HERE / "hobbes" / "tools" / "job.py"
+VERSIONS_FILE = HERE / "versions.json"
+MAX_BODY = 64 * 1024
+MAX_PAGES = 10
+
+busy = threading.Lock()
+
+
+def toml_str(value):
+    """A TOML basic string. JSON escapes everything TOML needs escaped except DEL, and
+    ensure_ascii=False keeps non-BMP characters as themselves (TOML has no surrogate pairs)."""
+    if "\x7f" in value:
+        raise ValueError("control characters aren't allowed")
+    value.encode()
+    return json.dumps(value, ensure_ascii=False)
+
+
+def validate(path, body):
+    """The request, checked. Returns (hobbes.toml text, extra job args) or raises ValueError.
+    The URLs started out as user input, so this is the trust boundary."""
+    if not isinstance(body, dict):
+        raise ValueError("body must be an object")
+    args = []
+    if path == "/lab":
+        if body.get("device") not in ("mobile", "desktop"):
+            raise ValueError("device must be mobile or desktop")
+        args = [body["device"]]
+    pages = body.get("pages")
+    if not isinstance(pages, list) or not 1 <= len(pages) <= MAX_PAGES:
+        raise ValueError(f"pages must be a list of 1 to {MAX_PAGES}")
+    lines = []
+    for page in pages:
+        if not isinstance(page, dict) or not isinstance(page.get("url"), str):
+            raise ValueError("each page needs a url")
+        u = urllib.parse.urlsplit(page["url"])
+        if u.scheme not in ("http", "https") or not u.hostname:
+            raise ValueError("each url must be http(s) with a host")
+        lines += ["[[golden_path]]", f"url = {toml_str(page['url'])}"]
+        if "label" in page:
+            if not isinstance(page["label"], str) or not 0 < len(page["label"]) <= 64:
+                raise ValueError("label must be a string of 1 to 64 characters")
+            lines.append(f"label = {toml_str(page['label'])}")
+    sample = body.get("sample_path")
+    if path == "/site" and sample is not None:
+        if not isinstance(sample, str) or not sample.startswith("/") or len(sample) > 200:
+            raise ValueError("sample_path must start with /")
+        lines += ["[cycle]", f"sample_path = {toml_str(sample)}"]
+    return "\n".join(lines) + "\n", args
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def reply(self, status, text=""):
+        data = text.encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def event(self, obj):
+        self.wfile.write(json.dumps(obj).encode() + b"\n")
+        self.wfile.flush()
+
+    def send_file(self, f):
+        self.event({"file": f.name, "text": f.read_text(errors="replace")})
+
+    def do_GET(self):
+        self.reply(200 if self.path == "/health" else 404)
+
+    def do_POST(self):
+        if self.path not in ("/lab", "/site"):
+            return self.reply(404)
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+            if not 0 < length <= MAX_BODY:
+                raise ValueError("body too large or missing")
+            toml, args = validate(self.path, json.loads(self.rfile.read(length)))
+        except ValueError as e:   # json.JSONDecodeError is a ValueError
+            return self.reply(400, str(e))
+        if not busy.acquire(blocking=False):
+            return self.reply(409, "A job is already running")
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            self.run_job(self.path.lstrip("/"), args, toml)
+        finally:
+            busy.release()
+
+    def run_job(self, mode, args, toml):
+        run = Path(tempfile.mkdtemp(prefix="hobbes-"))
+        (run / "hobbes.toml").write_text(toml)
+        env = {**os.environ, "HOBBES_TOML": str(run / "hobbes.toml")}
+        # Its own process group, so stopping it reaches node, Chrome, and SiteOne too.
+        proc = subprocess.Popen([sys.executable, str(JOB), mode, str(run), *args],
+                                stdout=subprocess.PIPE, text=True, env=env, start_new_session=True)
+        gone = threading.Event()
+        threading.Thread(target=self.watch_caller, args=(proc, gone), daemon=True).start()
+        sent, failure = set(), None
+        try:
+            for line in proc.stdout:
+                ev = json.loads(line)
+                if "file" in ev:
+                    self.send_file(run / "raw" / ev["file"])
+                    sent.add(ev["file"])
+                else:
+                    failure = ev
+            if gone.is_set():
+                return
+            if proc.wait() == 0:
+                for f in sorted((run / "raw").iterdir()):
+                    if f.name not in sent:
+                        self.send_file(f)
+                self.event({"done": {"versions": json.loads(VERSIONS_FILE.read_text())}})
+            else:
+                self.event(failure or {"error": "failed", "message": "Measurement failed"})
+        except (BrokenPipeError, ConnectionResetError):
+            gone.set()
+            stop(proc)   # the caller went away. Don't keep measuring for no one
+        finally:
+            proc.stdout.close()
+            proc.wait()
+            shutil.rmtree(run, ignore_errors=True)
+
+    def watch_caller(self, proc, gone):
+        """Stops the job when the caller hangs up, even while the job writes nothing. The
+        request is read in full, so the socket turns readable only at EOF."""
+        while proc.poll() is None and not gone.is_set():
+            readable, _, _ = select.select([self.connection], [], [], 0.5)
+            try:
+                hung_up = readable and not self.connection.recv(1, socket.MSG_PEEK)
+            except OSError:
+                hung_up = True
+            if hung_up:
+                gone.set()
+                stop(proc)
+
+
+def stop(proc):
+    """SIGTERM to the job's whole group, so Puppeteer can close Chrome, and wait until every
+    process in it has exited. SIGKILL what's left after 10 s."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            return
+        for _ in range(100):
+            proc.poll()   # reap job.py, or it would keep the group alive
+            try:
+                os.killpg(proc.pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+
+
+def make_server(port):
+    return ThreadingHTTPServer(("0.0.0.0", port), Handler)
+
+
+if __name__ == "__main__":
+    make_server(8080).serve_forever()

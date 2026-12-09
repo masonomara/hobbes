@@ -1,0 +1,11 @@
+{
+  "name": "hobbes-measure",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@axe-core/puppeteer": "4.14.1",
+    "@puppeteer/browsers": "3.3.1",
+    "lighthouse": "13.7.0",
+    "puppeteer-core": "26.0.0"
+  }
+}

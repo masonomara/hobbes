@@ -1,0 +1,511 @@
+# Findings catalog plan
+
+Feature: **Findings catalog** (`04-scope.md`, Phase 1). Turns raw captures into findings with stable IDs that dedupe across runs and reopen on regression, grouped into systems, each with its check, evidence, and affected pages. Matches Hazel's `evaluation.py` output on the same `raw/`.
+
+Depends on: *Measurement container* (built, `08`, reviewed in `09`). *First scan with live progress*, *Passive security checks*, *Legal checks*, *Fix pipeline*, *UX Swarm golden-path beta*, *Prompt export*, the `hobbes` CLI, and *Agentic Browsing findings* build on it.
+
+[NOTE: I want this to be as perfect as linear’s website or apple notes. Simple purpose, simple design, simple architecture, simple implementation. Cut taglines, helper text, and secondary labels. If a screen needs them to make sense, fix the layout. Every decision should elevate the user experience (UX), the developer experience (DX), and agent experience (AX) at once, without breaking anything]
+
+[NOTE: ULTIMATE GOAL IS TO MAKE MONEY]
+
+## What exists today
+
+- **Hazel's catalog** (`reference-projects/hazel/hobbes/tools/evaluation.py`, 1,109 lines, read in full):
+  - It reads `raw/*.psi.json` (median docs, via `psi.cache_path`), `raw/*.seo.json` (with an inline copy of Hazel's slug, line 194), and `raw/crawl.json` (`load_psi`, `load_seo`, `load_crawl`, lines 180–203). It never reads `.axe.json`, because Hazel had no full axe pass.
+  - Five extractors, `a11y_findings`, `seo_findings`, `perf_findings`, `sec_findings`, and `bp_findings` (lines 256–1016), each return a list of `F(title, what, why, source, target, measured, golden, site, evidence)` dicts (line 242).
+  - It imports its predicates from the capture tools so findings can't drift from the scorecard: `a11y_audit_failed` (`psi.py:191`), `Page`, `head_ok`, `OG_REQUIRED` (`seo.py`), and `table_rows`, `detail_rows`, `rollup_texts`, `count_for`, `header_set` (`crawl.py:294–415`).
+  - `main()` (line 1048) renders `### <DOMAIN>-<n> · <title>` blocks in the fixed order A11Y, SEO, PERF, SEC, BP. **Those IDs are positional**: `A11Y-1` is whatever sorts first in this run (line 1101). Titles carry counts (`label-content-name-mismatch — 55 node(s)` in two Hazel cycles), so neither the ID nor the title is a stable identity.
+  - `perf_findings` always emits "Lab performance below target", even when every score passes (line 717).
+  - The template (`templates/02-evaluation-template.md`) says the plan stage groups findings into systems, and that "systems cut across the finding domains. A missing-alt system spans A11Y and SEO."
+- **The container** (`measure/`, built in `08`): `POST /lab` and `POST /site` stream `raw/` files as NDJSON (`measure/server.py`). `job.py` runs each mode against `$HOBBES_TOML`. Lab writes `<slug>-<device>.psi.json` (median), `-r<i>.psi.json` (runs), `<slug>-<device>.axe.json` (`{"axe": <axe-core results>}`), and `ranges-<device>.json`. Site writes `<slug>.seo.json`, `site.seo.json`, `crawl.json` (with SiteOne's HTML-report detail folded in as `_detail`, `crawl.py:300`), and `crawl-report.html`. `psi.slug()` keeps Hazel's filename unless two measured pages would share it (`09` item 8). Smoke check 6 already runs Hazel's unchanged `evaluation.py` on the container's `raw/` and requires `A11Y-1`, `SEO-1`, `PERF-1`, `SEC-1`, and `BP-1` (`measure/tests/smoke.sh:108–125`).
+- **The Worker** (`src/site-agent.ts`): per-site SQLite with append-only `MIGRATIONS` (one table, `analysis_runs`, with `raw_prefix = sites/<siteId>/runs/<runId>/raw/`). `markRun()` is called from durable Workflow steps and is safe to repeat. `startAnalysis()` allows one queued or running run per site. `src/analysis-workflow.ts`'s `measure` step still throws. *First scan with live progress* adds the container binding and the Workflow calls (`04-scope.md`, annotated in `08`).
+- **Data model** (`03-research.md` §4.2 and `02-research.md:117`): `findings(id, analysis_run_id, finding_key, system, severity, evidence_r2_key, pages_json)`, with "finding_key is stable across runs, so the dashboard can show a trend per finding". Evidence goes to R2 to keep each run near 7 KB in SQLite (`03-research.md:216`). C adds a persistent "won't fix" per `finding_key` and a file and line per finding (`03-research.md:214`); both come with later features.
+- **Working tree**: `measure/hobbes/tools/{crawl,job,psi}.py` and `measure/server.py` have uncommitted edits (a `read_lab()` and `send_file()` extraction and small cleanups). This plan builds on top of them. Commit or drop them before Phase 2 starts.
+
+## Approach
+
+Three parts, split where the state lives:
+
+1. **The catalog stays Python and stays Hazel's.** `evaluation.py` is copied into `measure/hobbes/tools/` and edited lightly. It still imports the same predicates from `psi.py`, `seo.py`, and `crawl.py`, so findings can't drift from what the container measured. Each finding gains a **stable key** built from its check's identity, never from counts or titles, and a **system**. `main()` splits into `catalog(raw)` (the findings) and `render(sections, name)` (Hazel's markdown, unchanged), plus `as_json(sections)`.
+2. **The container answers `POST /findings`.** The lab and site jobs run in three containers, so no single job has all of `raw/`. The caller sends the files it needs, and the container replies with the catalog as JSON and Hazel's markdown. It's stateless and takes about a second.
+3. **The site agent owns the lifecycle.** `SiteAgent.recordFindings(runId, catalog)` writes the catalog to R2 beside `raw/`, then in one transaction: inserts new keys as `open`, updates keys seen again (dedupe), reopens keys that were `resolved` (regression), and resolves open keys the run didn't see. It's safe to repeat, like `markRun()`. The Workflow call that feeds it is *First scan*'s, as the container binding was.
+
+**Stable keys.** `<domain>/<tool>/<check id>` where the tool has an ID for it, else a fixed name for Hazel's hand-written checks:
+
+| Extractor | Key |
+| --- | --- |
+| `a11y_findings`, Lighthouse rules | `a11y/lighthouse/<rule>` (e.g. `a11y/lighthouse/button-name`) |
+| `a11y_findings`, SiteOne detail | `a11y/siteone/<analysis>` (e.g. `a11y/siteone/missing-aria-labels`) |
+| `a11y_findings`, SiteOne count fallback | `a11y/siteone/prevalence` |
+| new `axe_findings` | `a11y/axe/<rule>` |
+| `seo_findings` | `seo/description-missing`, `seo/heading-structure`, `seo/image-alt`, `seo/open-graph`, `seo/title-duplicate`, `seo/description-duplicate`, `seo/broken-links` |
+| `perf_findings` | `perf/lab-score`, `perf/lighthouse/<audit>`, `perf/slowest-urls` |
+| `sec_findings` | `sec/headers`, `sec/cors-wildcard`, `sec/brotli` |
+| `bp_findings` | `bp/lighthouse/<audit>`, `bp/siteone/<analysis name, lowercased, spaces to dashes>` (the transform `bp_findings` already uses for `detail_rows`, line 990) |
+
+One finding per check per site, as Hazel aggregates it. The pages it hits stay in Hazel's `golden` (labels × device) and `site` (sitewide count) fields, which are the "affected pages". The positional `A11Y-1` stays as `displayId`, because the plan stage quotes it (`03-plan-template.md`).
+
+**Systems.** A static map in a new `systems.py`, from key to system, with every unmapped key falling to its domain's catch-all. The first map covers the checks seen across Hazel's ten cycles and the IDs in `A11Y_KNOW` and `BP_KNOW`:
+
+| System | Keys |
+| --- | --- |
+| Images | `a11y/lighthouse/image-alt`, `a11y/siteone/missing-image-alt-attributes`, `a11y/axe/image-alt`, `seo/image-alt`, `perf/lighthouse/image-delivery-insight`, `bp/lighthouse/image-aspect-ratio`, `bp/siteone/webp-support`, `bp/siteone/avif-support` |
+| Names and labels | `a11y/lighthouse/{button-name,link-name,frame-title,label-content-name-mismatch}`, `a11y/siteone/{missing-aria-labels,missing-labels,missing-roles,missing-html-lang-attribute}` |
+| Headings | `a11y/lighthouse/heading-order`, `seo/heading-structure` |
+| Titles and descriptions | `seo/description-missing`, `seo/description-duplicate`, `seo/title-duplicate`, `seo/open-graph` |
+| JavaScript | `perf/lighthouse/{unused-javascript,unminified-javascript,legacy-javascript-insight,duplicated-javascript-insight,bootup-time,mainthread-work-breakdown,forced-reflow-insight}` |
+| CSS | `perf/lighthouse/{unused-css-rules,unminified-css}` |
+| Loading | `perf/lab-score`, `perf/slowest-urls`, `perf/lighthouse/{render-blocking-insight,network-dependency-tree-insight,lcp-discovery-insight,lcp-breakdown-insight,cache-insight,total-byte-weight}` |
+| Layout shifts | `perf/lighthouse/{layout-shifts,cls-culprits-insight}` |
+| Response headers | `sec/headers`, `sec/cors-wildcard`, `sec/brotli` |
+| Accessibility, SEO, Performance, Security, Best practices | everything else in that domain |
+
+A system is deterministic data, not judgment about priority or the fix, so it stays inside the goal's rule that findings don't propose fixes or priorities. It's what makes Phase 4's "a user picks a system" possible before any agent runs. Keys never depend on systems, so moving a check to another system later changes no key and reopens nothing.
+
+**Full axe-core.** The container runs a full axe pass because Lighthouse runs only a subset (`03-research.md` line 233), and nothing reads it yet. A new `axe_findings` reports the rules axe failed that no median Lighthouse doc's accessibility category contains, so a rule is reported once. They're appended to the A11Y section, after Hazel's, so Hazel's IDs don't move.
+
+**What "matches Hazel" means here**, so it can be tested: with no `.axe.json` in `raw/`, the port's markdown equals Hazel's unchanged `evaluation.py` output byte for byte, except the `Site: … Generated <stamp>` line. With `.axe.json` files, the only difference is the appended `a11y/axe/*` findings and the total in the header.
+
+**The `/findings` contract.**
+
+- Request: `{"pages": [...], "files": {"<name>": "<text>", ...}}`. `pages` is the same list the lab and site jobs got, because `evaluation.py` finds files by the golden path's slugs. `files` holds the median `*.psi.json`, `*.axe.json`, `*.seo.json`, and `crawl.json`. Per-run `-r<i>` files, `ranges-*.json`, and `crawl-report.html` aren't needed.
+- Response `200`: `{"systems": [{"id", "name"}], "findings": [...], "markdown": "..."}`. Each finding is `{key, displayId, domain, system, title, what, why, source, target, measured, golden, site, evidence}`. `systems` lists every system in display order.
+- `400` for a bad body: a file name outside `^[A-Za-z0-9_-]{1,120}\.(psi|axe|seo)\.json$` or `crawl.json` (so no path can escape the run folder), a non-string file, a body over 64 MiB, or the same page checks as `/lab`. `422` when `crawl.json` is missing (Hazel exits on it, line 1067). `409` while another job runs.
+- Size: about six median LHRs at roughly 0.5–1.5 MB each, plus `crawl.json`. A Durable Object's outbound request body may be up to 100 MiB (verified 2026-12-08: [Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/)).
+
+**Storage.** R2 holds the full catalog per run at `sites/<siteId>/runs/<runId>/findings.json` (systems and findings, with evidence) and `02-evaluation.md`, beside `raw/`. The agent's SQLite holds what the lifecycle and lists need:
+
+- `findings`: one row per key, the current state: `status` (`open` or `resolved`), `domain`, `system`, the latest `title`, `first_seen_run_id`, `last_seen_run_id`, `resolved_run_id`, `reopened_run_id`, `reopened_count`.
+- `run_findings`: one row per run and key: `display_id`, `system`, `measured`. This is the per-finding trend `02-research.md:117` asks for.
+- `analysis_runs.findings_at`: when this run's findings were recorded, so a repeated step is a no-op.
+
+This splits the research sketch's per-run `findings` table in two, because a per-run table has nowhere to keep a finding's status across runs. Severity isn't in the scope item and Hazel has none, so it's left out. "Won't fix" comes with *Fix request and Fix detail* as a third `status` value.
+
+## Alternatives rejected
+
+- **Rewrite the catalog in TypeScript in the Worker.** No container call, but 1,100 lines of extractors plus `crawl.py`'s report parser and `seo.py`'s `HTMLParser` subclass would be rewritten, the shared predicates would fork, and "matches Hazel" would become a test of two codebases. Python keeps one source of truth.
+- **Run the catalog at the end of the `/site` job.** The lab files come from two other containers, so the site job never has them.
+- **Let the container read R2 itself** through an outbound intercept. It adds a binding and an intercept the container doesn't have, for files the caller has already read once to write them.
+- **Key by title, or by Hazel's `A11Y-1`.** Titles carry counts and IDs are positions, so both change when nothing was fixed.
+- **One key per check and page.** Finer reopen tracking, but many more rows, and Hazel, the plan template, and a fix all work per check. Pages stay in `golden` and `site`.
+- **Systems = Hazel's five domains.** Simplest and an exact match, but "Performance" isn't one PR, and Hazel's own template says systems cut across domains.
+- **Systems grouped by an LLM.** Against the goal's non-goal: findings stay deterministic. The plan stage can still split or merge systems for a fix. [NOTE: this is a big emphasis, thank you for mentioning it]
+- **Ignore `.axe.json` until a later feature.** Strict byte parity on every `raw/`, but the full axe pass the measurement container runs would have no reader, and no later Phase 1–3 feature claims it.
+- **Resolve findings on a partial catalog** (for example after the first Lighthouse run). Sitewide and timing findings would resolve whenever their inputs hadn't landed yet. Only a complete run's catalog goes to `recordFindings`.
+
+## Files
+
+```
+measure/hobbes/tools/
+  evaluation.py        copied from Hazel, then: keys, catalog()/render()/as_json(), axe_findings, load_seo via seo.cache_path
+  systems.py           new: SYSTEMS (display order) and system_for(key, domain)
+  job.py               new mode: job.py findings <run_dir>
+measure/server.py      POST /findings
+measure/tests/
+  test_evaluation.py   new: builds a small raw/ in a temp folder; parity, keys, systems, axe
+  test_job.py          the findings mode
+  test_server.py       /findings validation and reply
+  smoke.sh             check 6: byte parity on the container's raw/, then POST /findings
+src/site-agent.ts      Catalog types, two migrations, recordFindings()
+test/findings.test.ts  new: lifecycle, R2 writes, repeat safety
+```
+
+[NOTE: i want all prompts to agents to be compiled and audited, I want to rewrite them maintianign fidelity, jsut tuned up so they are written according to how the agent(s) we are using them best respond to prompts according to any developer docs (e.g. https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)]
+
+`Dockerfile` doesn't change: `COPY hobbes/tools` already copies the folder. `wrangler.jsonc` doesn't change: `FILES` is already bound.
+
+## Code for the non-obvious parts
+
+### `evaluation.py`: keys and the split
+
+`F` gains a keyword-only `key`. `render_finding` reads only the fields it already reads, so the markdown doesn't change.
+
+```python
+def F(title, what, why, source, target, measured, golden, site, evidence, *, key):
+    return dict(title=title, what=what, why=why, source=source, target=target,
+                measured=measured, golden=golden, site=site, evidence=evidence, key=key)
+
+# a11y_findings, the Lighthouse loop:
+out.append(F(f"{rule} — {len(nodes)} node(s)", ..., ev, key=f"a11y/lighthouse/{rule}"))
+```
+
+```python
+def load_seo(raw):
+    """Through seo.cache_path, so a long URL finds the file the container wrote (09 item 8).
+    The same path as Hazel's inline slug for any URL of 80 characters or fewer."""
+    out = {}
+    for label, url in DEFAULT_URLS:
+        f = seo_cache(raw, url)
+        if f.exists():
+            out[label] = json.loads(f.read_text()).get("html", "")
+    return out
+
+
+def catalog(raw):
+    """Every finding in raw/, by domain, in Hazel's order. The caller checks for crawl.json."""
+    psi, crawl = load_psi(raw), load_crawl(raw)
+    return {
+        "A11Y": a11y_findings(psi, crawl) + axe_findings(load_axe(raw), psi),
+        "SEO": seo_findings(load_seo(raw), crawl),
+        "PERF": perf_findings(psi, crawl),
+        "SEC": sec_findings(crawl),
+        "BP": bp_findings(psi, crawl),
+    }
+
+
+def render(sections, name):
+    """Hazel's 02-evaluation.md, unchanged: main()'s old body from `site = …` to the join."""
+
+
+def as_json(sections):
+    return {
+        "systems": [{"id": i, "name": n} for i, n in SYSTEMS],
+        "findings": [
+            {"key": f["key"], "displayId": f"{d}-{i}", "domain": d,
+             "system": system_for(f["key"], d),
+             **{k: f[k] for k in ("title", "what", "why", "source", "target",
+                                  "measured", "golden", "site", "evidence")}}
+            for d, _, _ in DOMAINS for i, f in enumerate(sections[d], 1)
+        ],
+    }
+```
+
+`main()` keeps its arguments and its `crawl.json` exit, then writes `render(catalog(raw), rd.name)`.
+
+### `axe_findings`
+
+```python
+def load_axe(raw):
+    out = {}
+    for label, url in DEFAULT_URLS:
+        for strat in STRATS:
+            f = raw / f"{psi_slug(url)}-{strat}.axe.json"
+            if f.exists():
+                out[(label, strat)] = json.loads(f.read_text()).get("axe", {})
+    return out
+
+
+def _axe_target(node):
+    # A target entry is a list of selectors when the node is inside a shadow root or an iframe.
+    return " ".join(t if isinstance(t, str) else " >>> ".join(t) for t in node.get("target", []))
+
+
+def axe_findings(axe, psi):
+    """Rules the full axe-core pass failed that Lighthouse's accessibility category doesn't run.
+    Lighthouse's rules stay in a11y_findings, so each rule is reported once."""
+    lh_rules = {ref["id"] for lh in psi.values()
+                for ref in lh.get("categories", {}).get("accessibility", {}).get("auditRefs", [])}
+    agg = {}
+    for (label, strat), res in axe.items():
+        for v in res.get("violations", []):
+            if v["id"] in lh_rules:
+                continue
+            e = agg.setdefault(v["id"], {"pages": set(), "nodes": {},
+                                         "help": v.get("help", ""), "desc": v.get("description", "")})
+            e["pages"].add(f"{label} — {strat}")
+            for n in v.get("nodes", []):
+                e["nodes"][_axe_target(n)] = (n.get("html") or "").strip()
+    # Then the same sort, evidence, and F(...) shape as the Lighthouse loop in a11y_findings,
+    # with source "axe-core · `<rule>`", A11Y_KNOW or (help, description) for what and why,
+    # and key=f"a11y/axe/{rule}".
+```
+
+### `systems.py`
+
+```python
+"""Which system each finding belongs to. Deterministic data: a system is the set of checks one
+body of work usually clears, never a priority or a fix. Keys never depend on this map."""
+
+SYSTEMS = [  # display order
+    ("images", "Images"), ("names", "Names and labels"), ("headings", "Headings"),
+    ("titles", "Titles and descriptions"), ("javascript", "JavaScript"), ("css", "CSS"),
+    ("loading", "Loading"), ("layout-shifts", "Layout shifts"), ("headers", "Response headers"),
+    ("accessibility", "Accessibility"), ("seo", "SEO"), ("performance", "Performance"),
+    ("security", "Security"), ("best-practices", "Best practices"),
+]
+CATCH_ALL = {"A11Y": "accessibility", "SEO": "seo", "PERF": "performance",
+             "SEC": "security", "BP": "best-practices"}
+BY_KEY = {
+    "a11y/lighthouse/image-alt": "images",
+    # ... every key in the Systems table above
+}
+
+
+def system_for(key, domain):
+    return BY_KEY.get(key, CATCH_ALL[domain])
+```
+
+[NOTE: are we sure systems are deterministic?]
+
+### `job.py findings`
+
+```python
+def findings(run):
+    raw = run / "raw"
+    if not (raw / "crawl.json").exists():
+        raise Failed("crawl.json is missing")
+    sections = evaluation.catalog(raw)
+    (run / "findings.json").write_text(json.dumps(
+        {**evaluation.as_json(sections), "markdown": evaluation.render(sections, config.today())}))
+```
+
+`server.py` writes each posted file into `<run>/raw/`, runs `job.py findings <run>` with `HOBBES_TOML` set (the tools read the golden path at import, so it's a subprocess, as for the other modes), and replies with `findings.json` as `application/json`. It doesn't use `run_job()`'s NDJSON stream, because that echoes every file in `raw/` back, and `/findings` has no progress to stream. A failed job maps to `422` with its `message`.
+
+### `SiteAgent.recordFindings`
+
+```ts
+export type Domain = "A11Y" | "SEO" | "PERF" | "SEC" | "BP";
+export type Finding = {
+  key: string; displayId: string; domain: Domain; system: string;
+  title: string; what: string; why: string; source: string; target: string;
+  measured: string; golden: string; site: string; evidence: string[];
+};
+export type Catalog = { systems: { id: string; name: string }[]; findings: Finding[]; markdown: string };
+
+// Appended to MIGRATIONS:
+`CREATE TABLE findings (
+   key TEXT PRIMARY KEY,
+   status TEXT NOT NULL CHECK (status IN ('open', 'resolved')),
+   domain TEXT NOT NULL,
+   system TEXT NOT NULL,
+   title TEXT NOT NULL,
+   first_seen_run_id TEXT NOT NULL,
+   last_seen_run_id TEXT NOT NULL,
+   resolved_run_id TEXT,
+   reopened_run_id TEXT,
+   reopened_count INTEGER NOT NULL DEFAULT 0
+ )`,
+`CREATE TABLE run_findings (
+   run_id TEXT NOT NULL,
+   key TEXT NOT NULL,
+   display_id TEXT NOT NULL,
+   system TEXT NOT NULL,
+   measured TEXT NOT NULL,
+   PRIMARY KEY (run_id, key)
+ )`,
+`ALTER TABLE analysis_runs ADD COLUMN findings_at TEXT`,
+```
+
+```ts
+// Called only from a durable Workflow step, with a complete run's catalog, so it must be safe to repeat.
+async recordFindings(runId: string, catalog: Catalog) {
+  const run = this.sql<{ status: RunStatus; raw_prefix: string; findings_at: string | null }>`
+    SELECT status, raw_prefix, findings_at FROM analysis_runs WHERE id = ${runId}`[0];
+  if (!run) throw new Error(`Unknown run ${runId}`);
+  if (run.findings_at) return;
+  if (run.status !== "running") throw new Error(`Run ${runId} is ${run.status}`);
+  const dir = run.raw_prefix.slice(0, -"raw/".length);
+  await this.env.FILES.put(`${dir}findings.json`, JSON.stringify({ systems: catalog.systems, findings: catalog.findings }));
+  await this.env.FILES.put(`${dir}02-evaluation.md`, catalog.markdown);
+  const sql = this.ctx.storage.sql;
+  this.ctx.storage.transactionSync(() => {
+    // Re-checked inside the transaction: a retried step may have landed during the R2 writes.
+    if (sql.exec("SELECT findings_at FROM analysis_runs WHERE id = ?", runId).one().findings_at) return;
+    for (const f of catalog.findings) {
+      const prev = sql.exec<{ status: string }>("SELECT status FROM findings WHERE key = ?", f.key).toArray()[0];
+      if (!prev) {
+        sql.exec(`INSERT INTO findings (key, status, domain, system, title, first_seen_run_id, last_seen_run_id)
+                  VALUES (?, 'open', ?, ?, ?, ?, ?)`, f.key, f.domain, f.system, f.title, runId, runId);
+      } else {
+        const reopened = prev.status === "resolved";
+        sql.exec(`UPDATE findings SET status = 'open', domain = ?, system = ?, title = ?, last_seen_run_id = ?,
+                    reopened_run_id = CASE WHEN ? THEN ? ELSE reopened_run_id END,
+                    reopened_count = reopened_count + ?
+                  WHERE key = ?`, f.domain, f.system, f.title, runId, reopened ? 1 : 0, runId, reopened ? 1 : 0, f.key);
+      }
+      sql.exec("INSERT INTO run_findings (run_id, key, display_id, system, measured) VALUES (?, ?, ?, ?, ?)",
+               runId, f.key, f.displayId, f.system, f.measured);
+    }
+    // Open findings this complete run didn't see are fixed.
+    sql.exec(`UPDATE findings SET status = 'resolved', resolved_run_id = ?
+              WHERE status = 'open' AND key NOT IN (SELECT key FROM run_findings WHERE run_id = ?)`, runId, runId);
+    sql.exec("UPDATE analysis_runs SET findings_at = ? WHERE id = ?", new Date().toISOString(), runId);
+  });
+}
+```
+
+Only one run is queued or running per site (`startAnalysis()`), and a run must be `running` here, so two runs' catalogs can't interleave. Each statement binds at most 9 parameters, well under the 100 per query a Durable Object allows (verified 2026-12-08, same page).
+
+## Verification
+
+### Success State checks (copied from `01-goal.md`)
+
+- [ ] A new user enters a URL and sees a scorecard with findings, with no repo connected. *(This feature supplies the findings. The URL entry, the Workflow call, and the screens come with later Phase 1 features, so this box stays open.)*
+- [ ] On a configured repo, `python3 hobbes/tools/cli.py cycle` creates `hobbes/cycle/<date>-<letter>/` containing `01-baseline.md`, `01-baseline.metrics.json`, and `02-evaluation.md`, and `cli.py status` reports the stage. *(Only the part this feature ports applies: the container writes `02-evaluation.md` from `raw/`, matching Hazel's. See smoke check 6.)*
+
+### Unit tests (`python3 -m unittest discover -s measure/tests`, stdlib only, written before the code they test)
+
+`test_evaluation.py` builds a small `raw/` in a temp folder from Python dicts: two golden pages, both devices, a few failing Lighthouse audits with nodes and items, one SEO page missing its description, and a `crawl.json` with `tables`, `summary`, and `_detail` rows. No large fixture files.
+
+- [ ] Parity: Hazel's unchanged `evaluation.py`, copied into a temp `tools/` beside the container's tools as smoke check 6 does, and the port write the same markdown for that `raw/`, except the `Site:` line.
+- [ ] Every finding has a key, keys are unique in a run, and two runs over the same `raw/` give identical JSON.
+- [ ] Removing one failing node from `button-name` changes its title and keeps its key.
+- [ ] `a11y/lighthouse/image-alt` and `seo/image-alt` land in `images`; an unknown `perf/lighthouse/<x>` lands in `performance`; every system in the output is in `SYSTEMS`.
+- [ ] With an `.axe.json` whose violations include a rule Lighthouse runs and one it doesn't: only the second becomes `a11y/axe/<rule>`, it comes after Hazel's A11Y findings, and Hazel's findings keep their `displayId`s.
+- [ ] A golden URL longer than 80 characters that shares its first 80 with another golden URL loads its own `.seo.json`.
+- [ ] `job.findings` without `crawl.json` raises `Failed`.
+- [ ] `/findings`: `../x.psi.json`, `a/b.psi.json`, `x.txt`, a non-string file, and a body over the cap → `400`; no `crawl.json` → `422`; a second job while one runs → `409`; a valid body → `200` with `systems`, `findings`, and `markdown`.
+
+### Worker tests (`npm test`, `test/findings.test.ts`)
+
+- [ ] A first catalog inserts every key as `open`, writes `run_findings`, and puts `findings.json` and `02-evaluation.md` in R2 beside `raw/`.
+- [ ] A second run seeing the same key keeps one `findings` row and moves `last_seen_run_id` (dedupe).
+- [ ] A second run without a key resolves it with `resolved_run_id`.
+- [ ] A third run with that key again reopens it: `open`, `reopened_run_id` set, `reopened_count` 1.
+- [ ] Calling `recordFindings` twice for one run changes nothing the second time.
+- [ ] Calling it for a run that isn't `running` throws and writes nothing.
+- [ ] The migrations still apply once across wake-ups (the existing `per-site migrations` test, unchanged).
+
+### Smoke test (`measure/tests/smoke.sh`, Docker)
+
+- [ ] Check 6a: on the container's `raw/` without its `.axe.json` files, the port and Hazel's unchanged `evaluation.py` write the same markdown except the `Site:` line, and it holds `A11Y-1`, `SEO-1`, `PERF-1`, `SEC-1`, and `BP-1` (the current check).
+- [ ] Check 6b: `POST /findings` with that run's median, axe, SEO, and crawl files → `200`, with at least one finding in every domain, every key unique, and every system in `systems`.
+
+### Commands
+
+- [ ] `python3 -m unittest discover -s measure/tests` passes.
+- [ ] `bash measure/tests/smoke.sh` passes (needs Docker running).
+- [ ] `npm run typecheck` and `npm test` pass.
+
+## Risks
+
+- **Tool upgrades change keys.** If Lighthouse renames an audit (as it renamed most to `*-insight`) or SiteOne renames an analysis, the old key resolves and a new one opens. Versions are pinned and upgrades are deliberate (`08`), so the upgrade's PR should list renamed IDs. A rename map is cheap to add then, not now.
+- **"Lab performance below target" never resolves.** Hazel emits `perf/lab-score` on every run, even when every score passes. Parity keeps it. *Pass-bar calibration* sets per-metric thresholds and should make it conditional.
+- **Resolution by absence.** A finding resolves when a complete run doesn't see it, so a changed golden path or a sitemap change that shifts the crawl sample can resolve a finding nobody fixed, and it reopens if the page comes back. The measurement container already fails a run that's missing a page (`09` item 3). *Golden paths* (Phase 2) should treat a removed page's findings knowingly.
+- **The SiteOne count fallback flips keys.** If the HTML report doesn't parse, sitewide a11y comes out as `a11y/siteone/prevalence` instead of per-analysis keys, and the run after resolves one set and opens the other. It's Hazel's fallback for old caches; the container always parses the report, so this should only happen if SiteOne's report format changes.
+- **The systems map is a first draft** from Hazel's ten cycles. Checks it doesn't name land in their domain's catch-all, so nothing is hidden. *Fix pipeline* will show whether the groups make good single PRs.
+- **Body size.** Six LHRs plus a large `crawl.json` should be a few MB, well under 64 MiB and the 100 MiB outbound limit. Real sizes come from the first deployed run.
+- **Live progress needs more.** *First scan* wants timing-free findings after the first run. That needs a partial catalog (no median yet, no crawl), which `catalog()` doesn't support, and it must never reach `recordFindings`. Flagged for that feature.
+
+## Checklist
+
+### Phase 1: Port the catalog
+- [ ] Copy Hazel's `evaluation.py` into `measure/hobbes/tools/`, unedited, in its own commit
+- [ ] Write `test_evaluation.py`'s `raw/` builder and the parity test
+- [ ] Keys, `catalog()`, `render()`, `as_json()`, and `load_seo` via `seo.cache_path`, test first
+- [ ] `systems.py` and `system` in `as_json()`, test first
+- [ ] `axe_findings`, test first
+
+### Phase 2: The `/findings` endpoint
+- [ ] `job.py findings`, test first
+- [ ] `server.py` `POST /findings`, test first
+- [ ] Smoke check 6a and 6b
+
+### Phase 3: Findings lifecycle in the site agent
+- [ ] Migrations, types, and `recordFindings()`, tests first
+
+### Phase 4: Check and hand off
+- [ ] All commands in Verification pass
+- [ ] Note for *First scan with live progress*: the `/findings` contract, which files to send, that only a complete run's catalog goes to `recordFindings()`, and the partial-catalog gap in Risks
+
+## Task cards
+
+## Task docs/10-findings-catalog-plan.md · Phase 1, copy
+- Goal: Hazel's `evaluation.py` lives in the container's tools, byte for byte, so later edits show up as a clean diff.
+- Files: `measure/hobbes/tools/evaluation.py`
+- Steps:
+  1. `cp reference-projects/hazel/hobbes/tools/evaluation.py measure/hobbes/tools/evaluation.py`
+  2. Commit it alone, naming `docs/10-findings-catalog-plan.md`.
+- Check: `cmp reference-projects/hazel/hobbes/tools/evaluation.py measure/hobbes/tools/evaluation.py && HOBBES_TOML=measure/tests/fixtures/hobbes.toml python3 -c "import sys; sys.path.insert(0, 'measure/hobbes/tools'); import evaluation"`
+- Done when: the files are identical and the module imports.
+- Out of scope: any edit to the file. Don't push.
+
+## Task docs/10-findings-catalog-plan.md · Phase 1, parity test
+- Goal: a stdlib test that fails if the port's markdown ever stops matching Hazel's unchanged `evaluation.py` on the same `raw/`.
+- Files: `measure/tests/test_evaluation.py`
+- Steps:
+  1. Set `HOBBES_TOML` to a temp TOML with two golden pages before importing anything from `measure/hobbes/tools` (`config.py` reads it at import; see `test_job.py`'s first lines).
+  2. Write `build_raw(raw)`: median `<slug>-<device>.psi.json` for both pages and devices (use `psi.cache_path`), with failing `button-name` (two nodes), `image-alt`, one perf audit with items (`render-blocking-insight`), and `errors-in-console`; one `<slug>.seo.json` with no meta description and an `<img>` without alt; a `crawl.json` with `tables.seo.rows`, `tables.security.rows` (one header flagged), `summary.items`, and `_detail.accessibility` rows. Read `evaluation.py`'s loaders and extractors for the exact shapes.
+  3. Test: copy `measure/hobbes/tools` to a temp `tools/`, copy Hazel's `evaluation.py` there as `evaluation.py`, run it with `--run-dir <tmp> --out hazel.md`; run `measure/hobbes/tools/evaluation.py --run-dir <tmp> --out port.md`; compare with the line starting `Site:` removed from both. Also assert the markdown has `A11Y-1`, `SEO-1`, `PERF-1`, `SEC-1`, and `BP-1`.
+- Check: `python3 -m unittest discover -s measure/tests`
+- Done when: the new test passes against the unedited copy, and fails if a line in `render_finding` is changed (try it, then revert).
+- Out of scope: `evaluation.py`, other tests. Don't push.
+
+## Task docs/10-findings-catalog-plan.md · Phase 1, keys and split
+- Goal: every finding carries a stable key, and the catalog is available as data and as Hazel's markdown.
+- Files: `measure/hobbes/tools/evaluation.py`, `measure/tests/test_evaluation.py`
+- Steps:
+  1. Tests first: `catalog()` + `as_json()` over `build_raw` gives a key on every finding, unique keys, and identical JSON on a second call; removing one `button-name` node changes its title, not its key; a long golden URL sharing 80 characters with another loads its own `.seo.json`.
+  2. Add keyword-only `key` to `F` and pass the key from this plan's key table at every `F(...)` call.
+  3. Change `load_seo` to use `seo.cache_path` (import it as `seo_cache`).
+  4. Split `main()` into `catalog(raw)`, `render(sections, name)`, and `as_json(sections)` as in this plan's snippet, without `axe_findings` and `system` for now. `main()` keeps its arguments and its `crawl.json` exit.
+- Check: `python3 -m unittest discover -s measure/tests`
+- Done when: the new tests and the parity test pass.
+- Out of scope: systems, axe, the server. Don't push.
+
+## Task docs/10-findings-catalog-plan.md · Phase 1, systems
+- Goal: every finding names a system from a deterministic map, with domain catch-alls.
+- Files: `measure/hobbes/tools/systems.py` (new), `measure/hobbes/tools/evaluation.py`, `measure/tests/test_evaluation.py`
+- Steps:
+  1. Tests first: `a11y/lighthouse/image-alt` and `seo/image-alt` → `images`; an unknown `perf/lighthouse/x` → `performance`; every finding's system is in the output's `systems`.
+  2. Write `systems.py` with `SYSTEMS`, `CATCH_ALL`, `BY_KEY` (every key in this plan's Systems table), and `system_for`.
+  3. In `as_json`, add `"systems"` and each finding's `"system"`.
+- Check: `python3 -m unittest discover -s measure/tests`
+- Done when: the tests pass and the parity test still passes.
+- Out of scope: the markdown (it shows no system). Don't push.
+
+## Task docs/10-findings-catalog-plan.md · Phase 1, axe
+- Goal: rules the full axe pass failed that Lighthouse doesn't run become A11Y findings, once each, after Hazel's.
+- Files: `measure/hobbes/tools/evaluation.py`, `measure/tests/test_evaluation.py`
+- Steps:
+  1. Tests first: add `<slug>-mobile.axe.json` (`{"axe": {"violations": [...]}}`) with one violation for a rule in the Lighthouse docs' accessibility `auditRefs` and one that isn't (`region`). Only `a11y/axe/region` appears; it's the last A11Y finding; the A11Y `displayId`s before it are unchanged. Include one node whose `target` is a nested list.
+  2. Write `load_axe`, `_axe_target`, and `axe_findings` as in this plan, building each finding like the Lighthouse loop in `a11y_findings`.
+  3. Append `axe_findings(load_axe(raw), psi)` to the A11Y list in `catalog()`.
+- Check: `python3 -m unittest discover -s measure/tests`
+- Done when: the tests pass and the parity test (no `.axe.json` in its `raw/`) still passes.
+- Out of scope: the `axe` mode in `lab.mjs`. Don't push.
+
+## Task docs/10-findings-catalog-plan.md · Phase 2, job mode
+- Goal: `job.py findings <run_dir>` writes `<run_dir>/findings.json` with the catalog and Hazel's markdown.
+- Files: `measure/hobbes/tools/job.py`, `measure/tests/test_job.py`
+- Steps:
+  1. Tests first: no `crawl.json` → `job.Failed`; with a minimal `raw/` (`{"tables": {}}` as `crawl.json` is enough), `findings.json` has `systems`, `findings`, and `markdown`.
+  2. Write `findings(run)` as in this plan and dispatch `findings` in `main()`.
+  3. Update the module docstring's mode list.
+- Check: `python3 -m unittest discover -s measure/tests`
+- Done when: the tests pass.
+- Out of scope: `server.py`. Don't push.
+
+## Task docs/10-findings-catalog-plan.md · Phase 2, endpoint
+- Goal: `POST /findings` takes the pages and the needed `raw/` files and replies with the catalog as JSON.
+- Files: `measure/server.py`, `measure/tests/test_server.py`
+- Steps:
+  1. Tests first, in `test_server.py`'s style: `400` for the file names `../x.psi.json`, `a/b.psi.json`, `x.txt`, a non-string file value, and a body over the cap; `422` with no `crawl.json`; `409` while the busy lock is held; `200` with `systems`, `findings`, `markdown` for a minimal valid body.
+  2. Validate with `validate()` for `pages`, then `files` against `^[A-Za-z0-9_-]{1,120}\.(psi|axe|seo)\.json$` or `crawl.json`. Allow a 64 MiB body for this route only; `/lab` and `/site` keep `MAX_BODY`.
+  3. Under the busy lock: temp run folder, write the TOML and files, run `job.py findings` as a subprocess with `HOBBES_TOML`, reply `200` with `findings.json`, or `422` with the job's `{"error": ..., "message"}` message. Remove the folder in `finally`.
+  4. Update the module docstring's contract.
+- Check: `python3 -m unittest discover -s measure/tests`
+- Done when: the tests pass.
+- Out of scope: `run_job()` and the NDJSON routes. Don't push.
+
+## Task docs/10-findings-catalog-plan.md · Phase 2, smoke
+- Goal: the container's real `raw/` proves byte parity with Hazel and a working `/findings`.
+- Files: `measure/tests/smoke.sh`
+- Steps:
+  1. Check 6a: copy `$T/raw` without `*.axe.json` to a second folder; run Hazel's copy (as now) and the container's `evaluation.py` on it; `diff` the two with the `Site:` line removed. Keep the `A11Y-1` … `BP-1` check.
+  2. Check 6b: build a JSON body from the run's median `*.psi.json` (not `-r<i>`), `*.axe.json`, `*.seo.json`, and `crawl.json`, with the same pages, using `python3 -I -c` as the script already does for JSON; `POST /findings`; require `200`, a finding in each domain, unique keys, and every system in `systems`.
+- Check: `bash measure/tests/smoke.sh` with Docker running
+- Done when: smoke passes end to end.
+- Out of scope: the other smoke checks. Don't push.
+
+## Task docs/10-findings-catalog-plan.md · Phase 3, lifecycle
+- Goal: the site agent stores each complete run's findings, dedupes by key, reopens regressions, resolves what's gone, and writes the catalog to R2, safely on repeat.
+- Files: `src/site-agent.ts`, `test/findings.test.ts` (new)
+- Steps:
+  1. Tests first, in `test/findings.test.ts`: seed a site, insert `running` runs through `runInDurableObject` (or start one with `mockMeasure` as `agent.test.ts` does), and call `recordFindings` with small catalogs. Cover: first insert + R2 objects; dedupe; resolve; reopen with `reopened_count` 1; repeat is a no-op; a non-running run throws and writes nothing.
+  2. Add the `Domain`, `Finding`, and `Catalog` types, the three migrations, and `recordFindings()` as in this plan. The existing `per-site migrations` test reads `MIGRATIONS.length`, so it covers the new migrations unchanged.
+- Check: `npm run typecheck && npm test`
+- Done when: all tests pass.
+- Out of scope: `src/analysis-workflow.ts` (its `measure` step belongs to *First scan*), API routes, screens. Don't push.
+
+## Task docs/10-findings-catalog-plan.md · Phase 4, check and hand off
+- Goal: every check passes and *First scan* knows how to call this.
+- Files: `docs/10-findings-catalog-plan.md`
+- Steps:
+  1. Run `python3 -m unittest discover -s measure/tests`, `bash measure/tests/smoke.sh`, `npm run typecheck`, and `npm test`.
+  2. Tick each passing box in Verification. Under the Phase 4 checklist, write the hand-off note: the `/findings` contract, the files to send, complete-run-only `recordFindings()`, and the partial-catalog gap.
+- Check: the four commands above.
+- Done when: all pass and the note is written.
+- Out of scope: wiring the Workflow. Don't push.
+
+[NOTE: this doc doesnt mention hwo we are going to be basing our non-deterministic workflow off of our .claude/commands, im not sur eif this is the pahse to incorproate them or not but that needs to be evident.]

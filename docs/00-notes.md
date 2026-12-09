@@ -20,3 +20,7 @@ build Hobbes as a bot that opens pull requests to fix site quality, the way Reno
 Renovate and Dependabot: the PR-bot pattern developers already trust, and both are free. So dependency updates can’t be a headline feature, only part of bigger fixes.
 
 no product owns the full measure → fix → preview → deploy loop. That doc doesn't cover these four; fold them into its next pass
+Update previous notes with comments beginning including this file's name so we know where the comments come from.
+
+
+Where necesary, update previous notes and include this file's name in the changelog

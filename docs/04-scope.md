@@ -5,11 +5,11 @@ Written 2026-12-04 from `01-goal.md` and `03-research.md` (decisions D1–D6). T
 ## Phase 1: Scan a URL
 Delivers: anyone signs up, enters a URL, watches the scan run live, and gets a scorecard with findings grouped by system. No repo needed.
 
-- [ ] **Site foundation**: the Workers API, D1 for users, sites, and memberships, one Durable Object per site for its data, schedule, and live progress, R2 for raw captures and docs, and Workflows for jobs. Every request checks membership.
+- [x] **Site foundation**: the Workers API, D1 for users, sites, and memberships, one Durable Object per site for its data, schedule, and live progress, R2 for raw captures and docs, and Workflows for jobs. Every request checks membership.
   - Depends on: none
   - Size: M
   - First release: yes
-- [ ] **Measurement container**: Hazel's Python tools ported unchanged into a container with pinned Chrome, Lighthouse 13.x, full axe-core, and a pinned SiteOne v2.x. 5 runs per device, median and range stored, tool versions recorded. A challenge page fails the run instead of being scored.
+- [x] **Measurement container**: Hazel's Python tools ported unchanged into a container with pinned Chrome, Lighthouse 13.x, full axe-core, and a pinned SiteOne v2.x. 5 runs per device, median and range stored, tool versions recorded. A challenge page fails the run instead of being scored.
   - Depends on: none · independent
   - Size: L
   - First release: yes
@@ -26,6 +26,7 @@ Delivers: anyone signs up, enters a URL, watches the scan run live, and gets a s
   - Size: M
   - First release: yes
 - [ ] **First scan with live progress**: a Workflow runs the full measurement (two containers, one per device), streams each run as it lands, shows timing-free findings after the first run, and shows the score once all 5 runs finish. Beyond capacity, scans queue with a visible position.
+  - *From `08-measurement-container-plan.md` (decided 2026-12-04): this feature also adds the measurement container's Worker binding (`Container` class, `containers` entry in `wrangler.jsonc`, `sleepAfter`, `instance_type`) and the Workflow call. The Measurement container ships the image and its contract only, because adding the binding with nothing using it could break the existing tests.*
   - Depends on: Site foundation, Measurement container, Findings catalog
   - Size: M
   - First release: yes

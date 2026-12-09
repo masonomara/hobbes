@@ -1,0 +1,6 @@
+[[golden_path]]
+label = "Home"
+url   = "https://example.test/"
+
+[cycle]
+sample_path = "/products/"
