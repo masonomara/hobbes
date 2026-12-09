@@ -22,7 +22,7 @@ Diff review of branch `phase-1-url-scan/banned-word-list` against `main`, checke
 Every task in the plan's checklist is done, and `src/banned-words.ts` matches the plan's code. These are gaps in what the plan covers.
 
 3. **The scope note leaves out two features that open PRs.** `docs/04-scope.md:22`. It names Fix pipeline, Before/after review, and Regression guard. One-click revert (`docs/04-scope.md:147`) opens a revert PR, and the `<Hobbes />` script (`docs/04-scope.md:155`) opens an install PR and depends on Fix sandbox, not Fix pipeline. Neither is told to call `bannedWords()`, but the rule covers all PR titles and bodies (`docs/01-goal.md:347`).
-    - [ ] Files: `docs/04-scope.md`. Check: read every feature in the scope that opens a PR; each is named or goes through Fix pipeline.
+    - [x] Files: `docs/04-scope.md`. Check: read every feature in the scope that opens a PR; each is named or goes through Fix pipeline. That read also added *Preview environments*, whose before/after goes on the PR (Phase 8, Delivers).
 
 4. **The test of today's text leaves out `src/auth.ts`.** `test/banned-words.test.ts:54`. Its "Unauthorized", "Not found", and "Forbidden" replies are Worker messages (`src/auth.ts:22-41`), which the plan's Context says the test covers. The plan's own file list omits it too. It has no banned words today (checked), so this only matters for later edits.
     - [ ] Files: `test/banned-words.test.ts`. Check: the new "auth has no banned words" test passes.
