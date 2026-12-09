@@ -99,7 +99,7 @@ def run_cache_path(raw, url, strategy, i):
 
 
 def perf_score(d):
-    """Performance category score 0–1 of a PSI doc, or -1 if absent (sorts last)."""
+    """Performance category score 0–1 of a PSI doc, or -1 if absent."""
     s = (d or {}).get("lighthouseResult", {}).get("categories", {}).get("performance", {}).get("score")
     return s if s is not None else -1.0
 
@@ -107,8 +107,9 @@ def perf_score(d):
 def median_run(runs):
     """The median PSI doc by performance score. Lighthouse's own guidance for a
     stable number is the median *run*, not per-metric medians (which would build an
-    incoherent frankenstein doc). Returns one real, internally-consistent run."""
-    ordered = sorted(runs, key=perf_score)
+    incoherent frankenstein doc). Returns one real, internally-consistent run. Runs with no
+    score are left out, as ranges() leaves them out, so the two medians match."""
+    ordered = sorted([d for d in runs if perf_score(d) >= 0] or runs, key=perf_score)
     return ordered[len(ordered) // 2]
 
 

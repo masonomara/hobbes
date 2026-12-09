@@ -82,6 +82,6 @@ The `lab.mjs` emulation check is also missed; see item 1. The unticked Success S
 
 15. **The ranges median can still differ from the median run's score when a run has no performance score.** `measure/hobbes/tools/psi.py:92-103`. `median_run()` counts such a run and sorts it first (`-1`), while `ranges()` skips it. For none, 50, 60, 80, 90 the ranges say 80 and the median run scores 60 (*reproduced* with stubbed data). The `perf_score` docstring says such runs sort last, which is wrong.
 
-    - [ ] Files: `measure/hobbes/tools/psi.py`, `measure/tests/test_psi.py`. Check: unit test: with one run missing its score, the ranges median is the median run's score.
+    - [x] Files: `measure/hobbes/tools/psi.py`, `measure/tests/test_psi.py`. Check: unit test: with one run missing its score, the ranges median is the median run's score.
 
 ## My review

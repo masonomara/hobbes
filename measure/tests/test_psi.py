@@ -106,6 +106,13 @@ class Ranges(unittest.TestCase):
         mr = psi.score(psi.median_run(docs)["lighthouseResult"], "performance")
         self.assertEqual(r, mr)
 
+    def test_ranges_median_equals_median_run_score_when_a_run_has_no_score(self):
+        docs = [doc(s) for s in (None, 0.5, 0.6, 0.8, 0.9)]
+        self.write_runs(docs)
+        r = psi.ranges(self.raw, URLS, "mobile")["Home — mobile"]["perf"]["median"]
+        mr = psi.score(psi.median_run(docs)["lighthouseResult"], "performance")
+        self.assertEqual(r, mr)
+
 
 class SeoFetch(unittest.TestCase):
     def setUp(self):
