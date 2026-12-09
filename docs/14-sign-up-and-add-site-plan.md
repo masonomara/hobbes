@@ -10,22 +10,16 @@ Written 2026-12-09 from `docs/01-goal.md`, `docs/04-scope.md`, `docs/07-security
 - **Developers**: one Worker, with no build step and no new package.
 - **Agents**: one file per job, and every screen can be tested with a plain request.
 
-## Decisions for you
+## Decisions
 
-1 and 3 are settled. 2 needs a domain from you, and 4 needs your yes or no.
+All four are settled (2026-12-09).
 
-1. **Settled: the UI is HTML rendered by the Worker, with no framework and no client JavaScript.** You left the call to me. Next.js is a big lift here, and these screens don't need it. See Why not Next.js yet.
-2. **Pick a domain.** It serves the app and sends the email. None of these four had a registration when I checked on 2026-12-09; Cloudflare's checkout confirms availability and price.
-   - **`hobbes.app`** is my pick if the price is normal: short, and it still fits once Hobbes also fixes, deploys, and monitors.
-   - **`hobbescheck.com`** is the best of your two. It's friendly and easy to say.
-   - `hobbesscan.com` matches the button people press.
-   - `hobbesaudit.com` is the weakest. "Audit" sounds like a one-time report, and possibly a legal one.
+1. **The UI is HTML rendered by the Worker, with no framework and no client JavaScript.** See Why not Next.js yet.
+2. **The domain is `hobbes.app`.** It serves the app and sends the email. It had no registration when last checked on 2026-12-09, so buy it soon (step 1 under Your steps).
 
    **Check the name with a lawyer before you pay for branding.** A tiger called Hobbes is also the *Calvin and Hobbes* character, so the name and the tiger together invite a trademark or copyright complaint. The tiger in this plan is original art and shouldn't drift toward that one.
-3. **Settled: "latest score" is one number**, `35% performance + 30% accessibility + 20% SEO + 15% best practices`, rounded down. See The score.
-4. **Adding a site starts a scan, but the scan can't finish until the next feature.** `addSite` now calls `startAnalysis("signup")`. The `measure` step still always fails (`src/analysis-workflow.ts:13`), so every site shows "Scan failed" until *First scan with live progress* ships. [NOTE: fix this]
-
-   **My reasoning for leaving this note:** I fixed the half that belongs here. The other half is the next feature in `docs/04-scope.md`: running the measurement container, storing its results, and queueing. It's as big as this whole plan, so folding it in would double the plan and hold up sign-in. Instead, **nothing goes public until First scan ships**, because the landing page promises a free scan. Build First scan right after this, and no customer ever sees "Scan failed" for this reason. If you'd still rather have both in one plan, say so here.
+3. **"Latest score" is one number**, `35% performance + 30% accessibility + 20% SEO + 15% best practices`, rounded down. See The score.
+4. ***First scan with live progress* is a separate plan, built right after this one.** Here, `addSite` calls `startAnalysis("signup")`, but the `measure` step always fails (`src/analysis-workflow.ts:13`), so every site shows "Scan failed" until First scan ships. **Nothing goes public until then**, because the landing page promises a free scan.
 
 ## What exists today
 
@@ -171,11 +165,11 @@ Until steps 2 and 3 are built, the container must hold no secrets, so a request 
 | `public/style.css` | New |
 | `migrations/0003_sign_in_codes.sql` | New table |
 | `migrations/0004_site_limits.sql` | Two new columns on `sites` |
-| `wrangler.jsonc`, `worker-configuration.d.ts`, `vitest.config.ts` | Assets, email binding, GitHub settings |
+| `wrangler.jsonc`, `worker-configuration.d.ts`, `vitest.config.ts` | Domain, assets, email binding, GitHub settings |
 | `package.json` | `--host` on the `dev` script |
 | `test/html.test.ts`, `test/email.test.ts`, `test/sign-in.test.ts`, `test/github.test.ts`, `test/landing.test.ts`, `test/sites.test.ts`, `test/routes.test.ts` | New |
 | `test/helpers.ts`, `test/auth.test.ts`, `test/agent.test.ts`, `test/banned-words.test.ts` | Extended |
-| `docs/04-scope.md`, `AGENTS.md` | Tick the feature, hand-off notes, layout |
+| `docs/01-goal.md`, `docs/04-scope.md`, `AGENTS.md` | New domain, tick the feature, hand-off notes, layout |
 
 ## Code
 
@@ -207,25 +201,21 @@ CREATE INDEX sites_added_by ON sites(added_by);
 ### `wrangler.jsonc`: additions
 
 ```jsonc
+"workers_dev": false,
+"routes": [{ "pattern": "hobbes.app", "custom_domain": true }],
 "assets": { "directory": "./public" },
 "send_email": [{ "name": "EMAIL" }],
 "secrets": { "required": ["GITHUB_CLIENT_SECRET"] },
 "vars": {
-  "APP_ORIGIN": "https://hobbes.mason-omara.workers.dev",
-  "EMAIL_FROM": "hobbes@example.com",  // replaced once you have the domain
-  "GITHUB_CLIENT_ID": ""               // replaced once the GitHub App exists
+  "APP_ORIGIN": "https://hobbes.app",   // replaces the workers.dev address
+  "EMAIL_FROM": "hello@hobbes.app",
+  "GITHUB_CLIENT_ID": ""                // replaced once the GitHub App exists
 }
 ```
 
-Once you have the domain, three more edits go in. `workers_dev` is off so the app has one address, because `checkOrigin` accepts only one.
+`workers_dev` is off so the app has one address, because `checkOrigin` accepts only one. With `routes` set, a deploy fails until `hobbes.app` is in your Cloudflare account. Local work and tests don't need it.
 
-```jsonc
-"workers_dev": false,
-"routes": [{ "pattern": "YOUR-DOMAIN", "custom_domain": true }],
-"vars": { "APP_ORIGIN": "https://YOUR-DOMAIN", "EMAIL_FROM": "hello@YOUR-DOMAIN" }  // and GITHUB_CLIENT_ID
-```
-
-In `package.json`, the `dev` script gains `--host localhost:8790`. Without it, setting `routes` makes `wrangler dev` change the `Origin` header to the real domain, and every local form gets a `403` (seen in the draft).
+In `package.json`, the `dev` script gains `--host localhost:8790`. Without it, `routes` makes `wrangler dev` change the `Origin` header to the real domain, and every local form gets a `403` (seen in the draft).
 
 `secrets.required` keeps the generated types the same on every machine. Tests have no `.dev.vars`, so `vitest.config.ts` sets a fake value above `export default`:
 
@@ -901,7 +891,7 @@ Three things to know when writing them:
 
 | Risk | Mitigation |
 | --- | --- |
-| The domain isn't ready | You're setting up a real one: steps 1 to 3 under Your steps. Until then, build and test locally, where email goes to the terminal |
+| `hobbes.app` isn't set up yet, or someone else buys it first | Buy it now: step 1 under Your steps. Until it's set up, build and test locally, where email goes to the terminal |
 | The landing page promises a free scan that can't finish yet | Nothing goes public until *First scan* ships (decision 4) |
 | The name and tiger resemble *Calvin and Hobbes* | Original art only, and a lawyer's check before launch (decision 2) |
 | New Email Service accounts start with a low daily sending limit, and someone could use it up from many IPs, which blocks email sign-in | GitHub sign-in keeps working. Add Cloudflare Turnstile to the email form if it happens. Resend isn't cheaper, and its free plan stops at 100 emails a day |
@@ -913,14 +903,14 @@ Three things to know when writing them:
 
 ## Your steps before this works in production
 
-None of these block the build, and I won't touch your accounts without asking. Do them in order. Where you see `YOUR-DOMAIN`, type the domain you bought, such as `hobbescheck.com`. Run every command in Terminal, after `cd ~/Documents/hobbes`.
+None of these block the build, and I won't touch your accounts without asking. Do them in order. Run every command in Terminal, after `cd ~/Documents/hobbes`.
 
-**1. Buy the domain** (about 5 minutes)
+**1. Buy `hobbes.app`** (about 5 minutes, and worth doing today)
 1. Go to [dash.cloudflare.com](https://dash.cloudflare.com) and sign in to the account that has the `hobbes` Worker.
-2. Open **Register domains**, search for the name, and check the yearly price before you click **Purchase**.
+2. Open **Register domains** and search for `hobbes.app`. Check the first-year and renewal prices before you click **Purchase**, because short names can cost extra and Cloudflare gives no refunds. If it costs far more than a normal `.app` (about $11 a year), stop and tell me.
 3. Fill in your contact details and click **Complete purchase**.
 4. Open the verification email and click its link. If you skip this, the domain gets put on hold.
-- **Done when** the domain is listed in your Cloudflare account. Buying it there puts it on Cloudflare DNS, which email needs.
+- **Done when** `hobbes.app` is listed in your Cloudflare account. Buying it there puts it on Cloudflare DNS, which email needs.
 
 **2. Turn on the paid plan** (about 2 minutes)
 1. In the dashboard's left menu, open **Compute → Workers plans**. Older menus call it **Workers & Pages → Plans**.
@@ -929,14 +919,14 @@ None of these block the build, and I won't touch your accounts without asking. D
 
 **3. Turn on email** (about 5 minutes, then up to 15 of waiting)
 1. In the dashboard, go to **Compute → Email Service → Email Sending**.
-2. Click **Onboard Domain**, choose `YOUR-DOMAIN`, and click **Done**. Cloudflare adds the DNS records for you.
+2. Click **Onboard Domain**, choose `hobbes.app`, and click **Done**. Cloudflare adds the DNS records for you.
 - **Done when** the domain's **Settings** tab lists its DNS records with no errors.
 
 **4. Create the GitHub App** (about 5 minutes)
 1. On GitHub, click your profile picture, then **Settings → Developer settings → GitHub Apps → New GitHub App**.
-2. **GitHub App name**: `Hobbes`. If it's taken, try `Hobbes Check`. Users see this name.
-3. **Homepage URL**: `https://YOUR-DOMAIN`
-4. **Callback URL**: `https://YOUR-DOMAIN/sign-in/github/callback`
+2. **GitHub App name**: `Hobbes`. If it's taken, try `Hobbes App`. Users see this name.
+3. **Homepage URL**: `https://hobbes.app`
+4. **Callback URL**: `https://hobbes.app/sign-in/github/callback`
 5. Click **Add callback URL** and add `http://localhost:8790/sign-in/github/callback`.
 6. Under **Webhook**, untick **Active**.
 7. Under **Permissions → Account permissions**, set **Email addresses** to **Read-only**. Leave everything else on **No access**.
@@ -952,13 +942,13 @@ None of these block the build, and I won't touch your accounts without asking. D
 - **Done when** `npx wrangler secret list` shows `GITHUB_CLIENT_SECRET`.
 - **Never paste the secret into chat, a doc, or `wrangler.jsonc`.**
 
-**6. Send me the domain and the client ID**
-- Neither is secret. I'll make the `wrangler.jsonc` edits listed under Code, run the checks, and commit.
+**6. Send me the client ID**
+- It isn't secret. I'll put it in `wrangler.jsonc`, run the checks, and commit.
 
 **7. Deploy** (about 3 minutes, and **only after *First scan* ships**)
 1. Run `npx wrangler d1 migrations apply hobbes --remote` and answer `y`.
 2. Run `npx wrangler deploy`.
-- **Done when** `https://YOUR-DOMAIN` shows the tiger. A new domain can take a few minutes.
+- **Done when** `https://hobbes.app` shows the tiger. A new domain can take a few minutes.
 
 **8. Try it** (about 3 minutes)
 1. Click **Scan your site**, enter your email, and type the code you receive. Check spam if it isn't there in a minute.
@@ -1055,13 +1045,13 @@ Do them in order. Each uses the code in this plan. The sign-in, GitHub, and site
 - Goal: the Worker has an email binding and the GitHub settings, with types.
 - Files: `wrangler.jsonc`, `worker-configuration.d.ts`, `vitest.config.ts`, `package.json`
 - Steps:
-  1. Add `send_email`, `secrets`, `EMAIL_FROM`, and `GITHUB_CLIENT_ID` to `wrangler.jsonc` as in this plan. Keep the existing `APP_ORIGIN`.
+  1. Add `workers_dev`, `routes`, `send_email`, `secrets`, `EMAIL_FROM`, and `GITHUB_CLIENT_ID` to `wrangler.jsonc` as in this plan, and change `APP_ORIGIN` to `https://hobbes.app`.
   2. Set the fake `GITHUB_CLIENT_SECRET` in `vitest.config.ts`.
   3. Add `--host localhost:8790` to the `dev` script in `package.json`.
   4. Run `npm run types`.
 - Check: `npm run typecheck && npm test`
 - Done when: both pass, `Env` has `EMAIL`, `EMAIL_FROM`, `GITHUB_CLIENT_ID`, and `GITHUB_CLIENT_SECRET`, and the test output has no "Missing required secrets" warning.
-- Out of scope: real values, `routes`, `wrangler secret put`, anything on the Cloudflare account. Don't push.
+- Out of scope: the real GitHub client ID, `wrangler secret put`, anything on the Cloudflare account. Don't push.
 
 ## Task docs/14-sign-up-and-add-site-plan.md · Phase 2, send email
 - Goal: one function sends every email and refuses banned words.
@@ -1149,14 +1139,15 @@ Do them in order. Each uses the code in this plan. The sign-in, GitHub, and site
 
 ## Task docs/14-sign-up-and-add-site-plan.md · Phase 5, hand-off
 - Goal: the scope is ticked, and later features know what this one left them.
-- Files: `docs/04-scope.md`, `docs/14-sign-up-and-add-site-plan.md`, `AGENTS.md`
+- Files: `docs/01-goal.md`, `docs/04-scope.md`, `docs/14-sign-up-and-add-site-plan.md`, `AGENTS.md`
 - Steps:
   1. Run `npm run typecheck && npm test`.
   2. Tick this feature in `docs/04-scope.md`. Under *First scan with live progress*, note that: `addSite` already starts the run, so it only has to make `measure` work; it writes `sites.latest_score_json` in the `LatestScore` shape (`src/sites.ts`) before the run is marked complete, each number being the average of that category's medians across pages and devices; it does steps 2 and 3 of Private addresses in this plan; removing a site must also delete its R2 files and stop a running scan; and the app can't go public until it ships.
   3. Under *Scorecard and Findings screens*, note that it links each row on the Sites screen to its site, and builds pages with `html` and `page` (`src/html.ts`).
   4. Add a feature before *Team and roles*: **Auth provider**, which moves sign-in and sessions to a hosted provider and matches accounts by verified email. Depends on this feature, size M. Note that it replaces `docs/02-research.md` Q2.
   5. In `AGENTS.md`, add `public/` and the screens to Layout, and the Safari warning beside the dev command.
-  6. Tick everything done in this plan.
+  6. In `docs/01-goal.md`, change `hobbes.com` to `hobbes.app`.
+  7. Tick everything done in this plan.
 - Check: `npm run typecheck && npm test`
 - Done when: both pass, and the notes are in.
 - Out of scope: the steps under "Your steps before this works in production". Don't push.
