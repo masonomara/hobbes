@@ -103,8 +103,10 @@ export async function addSite(request: Request, env: Env, user: User): Promise<R
     try {
       await (await getAgentByName(env.SITE_AGENT, id)).startAnalysis("signup");
     } catch (error) {
-      // The site is added either way. startAnalysis has already marked the run failed.
+      // The site is added either way. If the call never reached the agent, no run exists to fail, so
+      // this is what makes the row say "Scan failed".
       console.error(`First scan of site ${id} couldn't start:`, error);
+      await env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(new Date().toISOString(), id).run();
     }
   } else if (!listed!.results[0]!.n) {
     const full = kept!.results[0]!.n >= MAX_SITES;

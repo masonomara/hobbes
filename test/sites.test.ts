@@ -134,6 +134,18 @@ describe("scans", () => {
   });
 });
 
+describe("a first scan that can't reach the agent", () => {
+  it("shows Scan failed, not Scanning", async () => {
+    const user = await newUser();
+    const failing = vi.spyOn(SiteAgent.prototype, "startAnalysis").mockRejectedValueOnce(new Error("agent down"));
+    expect((await add(user, "unreachable.com")).status).toBe(303);
+    failing.mockRestore();
+    const text = await (await sitesScreen(env, user)).text();
+    expect(text).toContain("unreachable.com");
+    expect(text).toContain("Scan failed");
+  });
+});
+
 describe("limits", () => {
   it("lets 10 of 12 parallel adds through", async () => {
     const user = await newUser();

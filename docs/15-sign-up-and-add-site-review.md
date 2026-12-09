@@ -30,7 +30,8 @@ Diff review of branch `phase-1-url-scan/sign-up-and-add-site` against `main`, ch
     - *Fixed: a failing site agent is logged, and sign-out carries on. That agent's sockets can still stay open until its next broadcast after the session's expiry.*
 
 5. **A site can show "Scanning" forever (from reading).** `src/sites.ts:98-103`. The comment says `startAnalysis` has already marked the run failed. That's only true if the call reached the agent. If the agent can't be reached, no run exists, `latest_run_at` stays empty, and the row says "Scanning" until the user removes the site.
-    - [ ] Files: `src/sites.ts`, `test/sites.test.ts`. Check: new test: the agent call fails, and the row shows "Scan failed".
+    - [x] Files: `src/sites.ts`, `test/sites.test.ts`. Check: new test: the agent call fails, and the row shows "Scan failed".
+    - *Fixed.*
 
 6. **A form post with the wrong content type crashes the request (minor).** `src/sign-in.ts:43`, `src/sign-in.ts:89`, `src/sites.ts:73`, `src/sites.ts:115`. `request.formData()` throws on anything that isn't a form, so a JSON `POST /sign-in` gives a server error instead of a `400` (confirmed). Browsers never send this from these forms, but scripts and bots will.
     - [ ] Files: the two source files above, or `src/index.ts`, and `test/routes.test.ts`. Check: new test: a JSON `POST /sign-in` gets a `400`.
