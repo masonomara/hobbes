@@ -7,7 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-# The same browser name seo.py sends, so a site that redirects by user agent answers both alike.
+# seo.py sends it too, so a site that redirects by user agent answers both alike.
 UA = "Mozilla/5.0 (HobbesSEO)"
 
 

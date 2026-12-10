@@ -2,17 +2,13 @@ import http.client
 import json
 import os
 import socket
-import sys
-import tempfile
 import threading
 import time
 import tomllib
 import unittest
-from pathlib import Path
 from unittest import mock
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+from support import TmpDir, serve
 import server
 
 LAB_BODY = {"device": "mobile", "pages": [{"url": "https://example.test/", "label": "Home"}]}
@@ -110,21 +106,16 @@ class Validation(unittest.TestCase):
 FINDINGS_BODY = {"pages": LAB_BODY["pages"], "files": {"crawl.json": "{}", "a-mobile.psi.json": "{}"}}
 
 
-class Http(unittest.TestCase):
+class Http(TmpDir):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        job = Path(self.tmp.name) / "fake_job.py"
+        super().setUp()
+        job = self.tmp / "fake_job.py"
         job.write_text(FAKE_JOB)
-        versions = Path(self.tmp.name) / "versions.json"
+        versions = self.tmp / "versions.json"
         versions.write_text('{"lighthouse": "13.7.0"}')
         self.enterContext(mock.patch.object(server, "JOB", job))
         self.enterContext(mock.patch.object(server, "VERSIONS_FILE", versions))
-        self.httpd = server.make_server(0)
-        self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.addCleanup(self.httpd.server_close)
-        self.addCleanup(self.httpd.shutdown)
+        self.port = serve(self, server.make_server(0))
 
     def post(self, path, body, raw=False):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
@@ -242,7 +233,7 @@ class Http(unittest.TestCase):
                 self.hang_up(path, body)
 
     def hang_up(self, path, body):
-        pid_file = Path(self.tmp.name) / "child.pid"
+        pid_file = self.tmp / "child.pid"
         pid_file.unlink(missing_ok=True)
         self.enterContext(mock.patch.dict(os.environ, FAKE_CHILD_PID=str(pid_file)))
         data = json.dumps(labeled(body, "silent")).encode()

@@ -1,26 +1,20 @@
 import http.server
 import json
-import os
 import re
 import socket
-import sys
-import tempfile
-import threading
 import unittest
 import urllib.error
 from pathlib import Path
 from unittest import mock
 
-HERE = Path(__file__).resolve().parent
-os.environ["HOBBES_TOML"] = str(HERE / "fixtures" / "hobbes.toml")
-sys.path.insert(0, str(HERE.parent / "hobbes" / "tools"))
+from support import TmpDir, serve_handler
 import crawl
 
 ARG_LIMIT = 128 * 1024   # Linux's MAX_ARG_STRLEN
 
 
-class Command(unittest.TestCase):
-    def run_crawl(self, pages, full=True):
+class Command(TmpDir):
+    def capture(self, pages, full=True):
         seen = {}
 
         def run(cmd, **kw):
@@ -31,16 +25,15 @@ class Command(unittest.TestCase):
             Path(out).write_text(json.dumps({}))
             return mock.Mock(returncode=0)
 
-        with tempfile.TemporaryDirectory() as tmp, \
-             mock.patch.object(crawl, "expand_sitemap", side_effect=[pages if isinstance(pages, Exception) else (pages, [])]), \
+        with mock.patch.object(crawl, "expand_sitemap", side_effect=[pages if isinstance(pages, Exception) else (pages, [])]), \
              mock.patch.object(crawl.shutil, "which", return_value="/bin/siteone-crawler"), \
              mock.patch.object(crawl.subprocess, "run", side_effect=run):
-            crawl.run_crawl(True, Path(tmp) / "crawl.json", full=full)
+            crawl.capture(self.tmp, full=full)
         return seen
 
     def test_no_argument_reaches_128_kib_for_a_large_sitemap(self):
         pages = [f"https://example.test/products/a-fairly-long-product-handle-{i}" for i in range(20_000)]
-        seen = self.run_crawl(pages)
+        seen = self.capture(pages)
         self.assertTrue(all(len(a.encode()) < ARG_LIMIT for a in seen["cmd"]))
         self.assertLess(sum(len(a.encode()) for a in seen["cmd"]), ARG_LIMIT)
         regexes = [line.split("=", 1)[1] for line in seen["config"].splitlines()
@@ -51,9 +44,8 @@ class Command(unittest.TestCase):
             self.assertTrue(any(re.search(r, page) for r in regexes), page)
         self.assertFalse(any(re.search(r, "https://example.test/products/other") for r in regexes))
 
-
     def pages_crawled(self, sitemap):
-        config = self.run_crawl(sitemap, full=False)["config"]
+        config = self.capture(sitemap, full=False)["config"]
         return re.sub(r"\\", "", config)
 
     def test_a_site_with_no_sitemap_or_an_empty_one_crawls_the_measured_page(self):
@@ -64,7 +56,7 @@ class Command(unittest.TestCase):
 
     def test_a_sitemap_that_errors_still_fails(self):
         with self.assertRaises(SystemExit):
-            self.run_crawl(urllib.error.HTTPError("https://example.test/sitemap.xml", 500, "", {}, None))
+            self.capture(urllib.error.HTTPError("https://example.test/sitemap.xml", 500, "", {}, None))
 
 
 class SelectPages(unittest.TestCase):
@@ -116,11 +108,7 @@ class Sitemap(http.server.BaseHTTPRequestHandler):
 
 class ExpandSitemap(unittest.TestCase):
     def test_children_off_the_sites_host_are_refused_including_through_a_redirect(self):
-        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Sitemap)
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
-        self.addCleanup(httpd.server_close)
-        self.addCleanup(httpd.shutdown)
-        root = f"http://127.0.0.1:{httpd.server_address[1]}/"
+        root = f"http://127.0.0.1:{serve_handler(self, Sitemap)}/"
         with mock.patch.object(socket, "create_connection", wraps=socket.create_connection) as connect:
             pages, notes = crawl.expand_sitemap(root)
         self.assertEqual(pages, [root + "about"])

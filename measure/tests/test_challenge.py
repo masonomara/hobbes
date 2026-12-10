@@ -1,14 +1,11 @@
-import sys
 import unittest
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "hobbes" / "tools"))
+from support import FIXTURES
 from challenge import Challenged, check
 
 
 def fixture(name):
-    return (HERE / "fixtures" / name).read_text()
+    return (FIXTURES / name).read_text()
 
 
 class ChallengeCheck(unittest.TestCase):

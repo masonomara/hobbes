@@ -4,16 +4,10 @@ import os
 import socket
 import subprocess
 import sys
-import tempfile
-import threading
 import unittest
-from pathlib import Path
 from unittest import mock
 
-HERE = Path(__file__).resolve().parent
-TOOLS = HERE.parent / "hobbes" / "tools"
-os.environ["HOBBES_TOML"] = str(HERE / "fixtures" / "hobbes.toml")
-sys.path.insert(0, str(TOOLS))
+from support import TOOLS, TmpDir, serve_handler
 import address
 import seo
 
@@ -43,13 +37,10 @@ class Site(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
 
-class Address(unittest.TestCase):
+class Address(TmpDir):
     def setUp(self):
-        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
-        self.addCleanup(httpd.server_close)
-        self.addCleanup(httpd.shutdown)
-        self.site = f"http://public.test:{httpd.server_address[1]}"
+        super().setUp()
+        self.site = f"http://public.test:{serve_handler(self, Site)}"
         self.enterContext(mock.patch.object(socket, "getaddrinfo", side_effect=lookup))
 
     def test_private_addresses_are_refused(self):
@@ -78,22 +69,19 @@ class Address(unittest.TestCase):
             with self.subTest(path), self.assertRaises(address.Locked):
                 address.resolve(self.site + path)
 
-
     def test_the_seo_fetches_refuse_a_redirect_to_a_private_address(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(address.NotPublic):
-                seo.fetch(f"{self.site}/to-private", True, Path(tmp))
-            self.assertEqual(list(Path(tmp).iterdir()), [])
+        with self.assertRaises(address.NotPublic):
+            seo.fetch(f"{self.site}/to-private", self.tmp)
+        self.assertEqual(list(self.tmp.iterdir()), [])
         self.assertEqual(seo.site_file(self.site, "/to-private"), "✗")
 
 
-class Job(unittest.TestCase):
+class Job(TmpDir):
     def test_a_private_url_ends_the_job_with_an_address_error(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            toml = Path(tmp) / "hobbes.toml"
-            toml.write_text('[[golden_path]]\nurl = "http://127.0.0.1/"\n')
-            r = subprocess.run([sys.executable, str(TOOLS / "job.py"), "resolve", tmp], capture_output=True, text=True,
-                               env={**os.environ, "HOBBES_TOML": str(toml)})
+        toml = self.tmp / "hobbes.toml"
+        toml.write_text('[[golden_path]]\nurl = "http://127.0.0.1/"\n')
+        r = subprocess.run([sys.executable, str(TOOLS / "job.py"), "resolve", str(self.tmp)], capture_output=True,
+                           text=True, env={**os.environ, "HOBBES_TOML": str(toml)})
         self.assertEqual((r.returncode, json.loads(r.stdout)), (1, {"error": "address", "message": "http://127.0.0.1/"}))
 
 

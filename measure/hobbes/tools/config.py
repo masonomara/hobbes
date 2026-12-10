@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """
-config.py — the single source of per-client config for every tool.
-
-Replaces the hardcoded DEFAULT_URLS (psi.py + the old duplicate in seo.py) and
-the CONFIG dict (baseline.py) with one `hobbes.toml`.
+config.py — the single source of per-client config for every tool, read from one `hobbes.toml`.
 """
 
 import tomllib
@@ -55,6 +52,12 @@ def golden_path():
     url (see _page_label). No fixed keys or page types — client- and platform-agnostic
     for any number of pages."""
     return [(p.get("label") or _page_label(p["url"]), p["url"]) for p in cfg()["golden_path"]]
+
+
+def site_root():
+    """The measured site's origin with a trailing slash, from its first page."""
+    u = urlsplit(golden_path()[0][1])
+    return f"{u.scheme}://{u.netloc}/"
 
 
 def sample_path():

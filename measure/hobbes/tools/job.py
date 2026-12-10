@@ -25,8 +25,6 @@ import tempfile
 import traceback
 from pathlib import Path
 
-TOOLS = Path(__file__).resolve().parent
-sys.path.insert(0, str(TOOLS))
 import address
 import challenge
 import config
@@ -44,8 +42,13 @@ class Failed(Exception):
     """A page couldn't be measured. The job fails rather than report part of it."""
 
 
-def emit(path):
-    print(json.dumps({"file": path.name}), flush=True)
+# What each expected failure reports, and its exit code.
+FAILURES = {challenge.Challenged: ("challenge", 3), address.NotPublic: ("address", 1),
+            address.Locked: ("locked", 1), Failed: ("failed", 1)}
+
+
+def emit(**event):
+    print(json.dumps(event), flush=True)
 
 
 # Lighthouse performance audits that don't depend on timing, so one run is enough to report them.
@@ -72,12 +75,12 @@ def lab(run, device):
     first = psi.run_cache_path(raw, urls[0][1], device, 0)
 
     def landed(path):
-        emit(path)
+        emit(file=path.name)
         if path == first:
-            print(json.dumps({"early": early(raw, urls[0][1], device)}), flush=True)
+            emit(early=early(raw, urls[0][1], device))
 
     for label, url in urls:
-        psi.capture(raw, [(label, url)], True, strategies=(device,), on_run=landed)
+        psi.capture(raw, label, url, device, on_run=landed)
         runs = sum(psi.run_cache_path(raw, url, device, i).exists() for i in range(psi.RUNS))
         if runs < MIN_RUNS:
             raise Failed(f"{url}: {runs} of {psi.RUNS} Lighthouse runs succeeded")
@@ -88,18 +91,18 @@ def lab(run, device):
         d, page = psi.read_lab(url, r.stdout)
         if page["status"] is None or page["status"] >= 400:
             raise Failed(f"{url}: the axe pass got HTTP {page['status']}")
-        (raw / f"{psi.slug(url)}-{device}.axe.json").write_text(json.dumps(d))
+        psi.axe_path(raw, url, device).write_text(json.dumps(d))
     (raw / f"ranges-{device}.json").write_text(json.dumps(psi.ranges(raw, urls, device)))
 
 
 def site(run):
     raw = run / "raw"
     urls = config.golden_path()
-    seo.capture(raw, urls, True)
+    seo.capture(raw, urls)
     missing = [url for _label, url in urls if not seo.cache_path(raw, url).exists()]
     if missing:
         raise Failed(f"Couldn't fetch {', '.join(missing)}")
-    crawl.capture(raw, True, False)
+    crawl.capture(raw)
 
 
 def findings(run):
@@ -127,18 +130,10 @@ def main():
             resolve(run)
         else:
             site(run)
-    except challenge.Challenged as e:
-        print(json.dumps({"error": "challenge", "message": str(e)}), flush=True)
-        sys.exit(3)
-    except address.NotPublic as e:
-        print(json.dumps({"error": "address", "message": str(e)}), flush=True)
-        sys.exit(1)
-    except address.Locked as e:
-        print(json.dumps({"error": "locked", "message": str(e)}), flush=True)
-        sys.exit(1)
-    except Failed as e:
-        print(json.dumps({"error": "failed", "message": str(e)}), flush=True)
-        sys.exit(1)
+    except tuple(FAILURES) as e:
+        error, code = FAILURES[type(e)]
+        emit(error=error, message=str(e))
+        sys.exit(code)
     except Exception:
         traceback.print_exc()
         sys.exit(1)

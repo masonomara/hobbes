@@ -1,24 +1,18 @@
-import copy
 import json
 import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 
-HERE = Path(__file__).resolve().parent
-TOOLS = HERE.parent / "hobbes" / "tools"
-HAZEL = HERE.parent.parent / "reference-projects" / "hazel" / "hobbes" / "tools" / "evaluation.py"
-os.environ.setdefault("HOBBES_TOML", str(HERE / "fixtures" / "hobbes.toml"))
-sys.path.insert(0, str(TOOLS))
+from support import HERE, TOOLS, TmpDir
 import evaluation
 import psi
 import seo
 import systems
 
+HAZEL = HERE.parent.parent / "reference-projects" / "hazel" / "hobbes" / "tools" / "evaluation.py"
 PAGES = [("Home", "https://example.test/"), ("Product", "https://example.test/products/x")]
 TOML = "".join(f'[[golden_path]]\nlabel = "{label}"\nurl = "{url}"\n\n' for label, url in PAGES)
 
@@ -77,25 +71,26 @@ def build_raw(raw, button_nodes=2):
     (raw / "crawl.json").write_text(json.dumps(crawl_json()))
 
 
-class Base(unittest.TestCase):
+class Base(TmpDir):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.run_dir = Path(self.tmp.name) / "2026-01-01-A"
+        super().setUp()
+        self.run_dir = self.tmp / "2026-01-01-A"
         self.raw = self.run_dir / "raw"
-        for p in (mock.patch.object(evaluation, "DEFAULT_URLS", PAGES),
-                  mock.patch.object(psi, "golden_path", return_value=PAGES)):
-            p.start()
-            self.addCleanup(p.stop)
+        self.measure(PAGES)
+
+    def measure(self, pages):
+        """Makes `pages` the golden path until the test ends."""
+        self.enterContext(mock.patch.object(evaluation, "DEFAULT_URLS", pages))
+        self.enterContext(mock.patch.object(psi, "golden_path", return_value=pages))
 
 
 class Parity(Base):
     def test_markdown_matches_hazels_unchanged_evaluation(self):
         build_raw(self.raw)
-        tools = Path(self.tmp.name) / "tools"
+        tools = self.tmp / "tools"
         shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy(HAZEL, tools / "evaluation.py")
-        toml = Path(self.tmp.name) / "hobbes.toml"
+        toml = self.tmp / "hobbes.toml"
         toml.write_text(TOML)
         env = {**os.environ, "HOBBES_TOML": str(toml)}
 
@@ -104,8 +99,8 @@ class Parity(Base):
                            check=True, env=env, capture_output=True)
             return [l for l in out.read_text().splitlines() if not l.startswith("Site:")]
 
-        hazel = run(tools / "evaluation.py", Path(self.tmp.name) / "hazel.md")
-        port = run(TOOLS / "evaluation.py", Path(self.tmp.name) / "port.md")
+        hazel = run(tools / "evaluation.py", self.tmp / "hazel.md")
+        port = run(TOOLS / "evaluation.py", self.tmp / "port.md")
         self.assertEqual(hazel, port)
         text = "\n".join(port)
         for fid in ("A11Y-1", "SEO-1", "PERF-1", "SEC-1", "BP-1"):
@@ -148,40 +143,36 @@ class Keys(Base):
         pages = [("One", base + "1"), ("Two", base + "2")]
         self.assertEqual(psi._hazel_slug(pages[0][1]), psi._hazel_slug(pages[1][1]))
         self.raw.mkdir(parents=True)
-        with mock.patch.object(evaluation, "DEFAULT_URLS", pages), \
-             mock.patch.object(psi, "golden_path", return_value=pages):
-            for label, url in pages:
-                seo.cache_path(self.raw, url).write_text(json.dumps({"html": f"<p>{label}</p>"}))
-            self.assertEqual(evaluation.load_seo(self.raw), {"One": "<p>One</p>", "Two": "<p>Two</p>"})
+        self.measure(pages)
+        for label, url in pages:
+            seo.cache_path(self.raw, url).write_text(json.dumps({"html": f"<p>{label}</p>"}))
+        self.assertEqual(evaluation.load_seo(self.raw), {"One": "<p>One</p>", "Two": "<p>Two</p>"})
 
     def test_a_long_golden_url_loads_its_own_axe_file(self):
         base = "https://example.test/" + "a" * 70
         pages = [("One", base + "1"), ("Two", base + "2")]
         self.raw.mkdir(parents=True)
-        with mock.patch.object(evaluation, "DEFAULT_URLS", pages), \
-             mock.patch.object(psi, "golden_path", return_value=pages):
-            for label, url in pages:
-                axe = psi.cache_path(self.raw, url, "mobile").name.replace(".psi.json", ".axe.json")
-                (self.raw / axe).write_text(json.dumps({"axe": {"page": label}}))
-            self.assertEqual(evaluation.load_axe(self.raw),
-                             {("One", "mobile"): {"page": "One"}, ("Two", "mobile"): {"page": "Two"}})
+        self.measure(pages)
+        for label, url in pages:
+            axe = psi.cache_path(self.raw, url, "mobile").name.replace(".psi.json", ".axe.json")
+            (self.raw / axe).write_text(json.dumps({"axe": {"page": label}}))
+        self.assertEqual(evaluation.load_axe(self.raw),
+                         {("One", "mobile"): {"page": "One"}, ("Two", "mobile"): {"page": "Two"}})
 
     def test_two_pages_with_one_label_keep_both_pages(self):
         pages = [("/products", "https://example.test/products/a"), ("/products", "https://example.test/products/b")]
         self.raw.mkdir(parents=True)
-        with mock.patch.object(evaluation, "DEFAULT_URLS", pages), \
-             mock.patch.object(psi, "golden_path", return_value=pages):
-            for _, url in pages:
-                for strat in evaluation.STRATS:
-                    psi.cache_path(self.raw, url, strat).write_text(json.dumps({"lighthouseResult": {"u": url}}))
-                    (self.raw / f"{psi.slug(url)}-{strat}.axe.json").write_text(json.dumps({"axe": {"u": url}}))
-                seo.cache_path(self.raw, url).write_text(json.dumps({"html": url}))
-            urls = {url for _, url in pages}
-            self.assertEqual({v["u"] for v in evaluation.load_psi(self.raw).values()}, urls)
-            self.assertEqual(len(evaluation.load_psi(self.raw)), 4)
-            self.assertEqual({v["u"] for v in evaluation.load_axe(self.raw).values()}, urls)
-            self.assertEqual(len(evaluation.load_axe(self.raw)), 4)
-            self.assertEqual(set(evaluation.load_seo(self.raw).values()), urls)
+        self.measure(pages)
+        for _, url in pages:
+            for strat in evaluation.STRATS:
+                psi.cache_path(self.raw, url, strat).write_text(json.dumps({"lighthouseResult": {"u": url}}))
+                (self.raw / f"{psi.slug(url)}-{strat}.axe.json").write_text(json.dumps({"axe": {"u": url}}))
+            seo.cache_path(self.raw, url).write_text(json.dumps({"html": url}))
+        urls = {url for _, url in pages}
+        for load in (evaluation.load_psi, evaluation.load_axe):
+            self.assertEqual({v["u"] for v in load(self.raw).values()}, urls)
+            self.assertEqual(len(load(self.raw)), 4)
+        self.assertEqual(set(evaluation.load_seo(self.raw).values()), urls)
 
 
 class Systems(Base):

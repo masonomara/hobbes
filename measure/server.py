@@ -142,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path not in ("/lab", "/site", "/findings", "/resolve"):
             return self.reply(404)
-        files = None
+        files = {}
         try:
             length = int(self.headers.get("Content-Length", ""))
             if not 0 < length <= (MAX_FINDINGS_BODY if self.path == "/findings" else MAX_BODY):
@@ -156,16 +156,17 @@ class Handler(BaseHTTPRequestHandler):
         if not busy.acquire(blocking=False):
             return self.reply(409, "A job is already running")
         run = Path(tempfile.mkdtemp(prefix="hobbes-"))
+        mode = self.path.lstrip("/")
         try:
             (run / "hobbes.toml").write_text(toml)
-            if files is not None or self.path == "/resolve":
-                return self.run_once(run, self.path.lstrip("/"), files or {})
+            if mode in ("findings", "resolve"):
+                return self.run_once(run, mode, files)
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
-            self.run_job(run, self.path.lstrip("/"), args)
+            self.run_job(run, mode, args)
         finally:
             shutil.rmtree(run, ignore_errors=True)
             busy.release()

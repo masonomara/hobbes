@@ -10,9 +10,12 @@ const CATEGORIES = ["performance", "accessibility", "best-practices", "seo"];
 // address.py checks where the URL leads before the scan. DNS can change after that, and a page can
 // send Chrome elsewhere, so the address each response came from is checked too.
 const PRIVATE = new BlockList();
-for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.168.0.0", 16]]) PRIVATE.addSubnet(net, bits);
-for (const [net, bits] of [["::1", 128], ["fc00::", 7], ["fe80::", 10]]) PRIVATE.addSubnet(net, bits, "ipv6");
-const isPrivate = (ip) => !process.env.HOBBES_ALLOW_PRIVATE && PRIVATE.check(ip, isIPv6(ip) ? "ipv6" : "ipv4");
+const family = (ip) => (isIPv6(ip) ? "ipv6" : "ipv4");
+for (const [net, bits] of [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12],
+  ["192.168.0.0", 16], ["::1", 128], ["fc00::", 7], ["fe80::", 10],
+]) PRIVATE.addSubnet(net, bits, family(net));
+const isPrivate = (ip) => !process.env.HOBBES_ALLOW_PRIVATE && PRIVATE.check(ip, family(ip));
 
 // Lighthouse's Puppeteer recipe: no --enable-automation and no default viewport.
 const browser = await puppeteer.launch({
@@ -32,11 +35,11 @@ try {
     if (ip && isPrivate(ip)) privateUrl ??= r.url();
     if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) status = r.status();
   });
-  const config = device === "desktop" ? desktopConfig : undefined;
   let out;
   if (mode === "lighthouse") {
+    const config = device === "desktop" ? desktopConfig : undefined;
     const { lhr } = await lighthouse(url, { output: "json", logLevel: "error", onlyCategories: CATEGORIES }, config, page);
-    out = { lighthouseResult: lhr, _page: { status } };
+    out = { lighthouseResult: lhr };
   } else {
     // Lighthouse's own emulation for this device, so axe sees the layout Lighthouse scored.
     // lighthouse() resets it when it returns, so it's set here instead.
@@ -44,11 +47,9 @@ try {
     await page.setUserAgent({ userAgent: userAgents[device] });
     await page.setViewport({ width: screen.width, height: screen.height, deviceScaleFactor: screen.deviceScaleFactor, isMobile: screen.mobile, hasTouch: screen.mobile });
     await page.goto(url, { waitUntil: "load", timeout: 45_000 });
-    out = { axe: await new AxePuppeteer(page).analyze(), _page: { status } };
+    out = { axe: await new AxePuppeteer(page).analyze() };
   }
-  out._page.private = privateUrl;
-  out._page.title = await page.title();
-  out._page.html = (await page.content()).slice(0, 200_000);
+  out._page = { status, private: privateUrl, title: await page.title(), html: (await page.content()).slice(0, 200_000) };
   process.stdout.write(JSON.stringify(out));
 } finally {
   await browser.close();
