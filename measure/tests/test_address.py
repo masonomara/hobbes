@@ -12,8 +12,10 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent / "hobbes" / "tools"
+os.environ["HOBBES_TOML"] = str(HERE / "fixtures" / "hobbes.toml")
 sys.path.insert(0, str(TOOLS))
 import address
+import seo
 
 ADDRESSES = {"public.test": "93.184.216.34", "private.test": "10.0.0.1"}
 
@@ -75,6 +77,14 @@ class Address(unittest.TestCase):
         for path in ("/login", "/shop"):
             with self.subTest(path), self.assertRaises(address.Locked):
                 address.resolve(self.site + path)
+
+
+    def test_the_seo_fetches_refuse_a_redirect_to_a_private_address(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(address.NotPublic):
+                seo.fetch(f"{self.site}/to-private", True, Path(tmp))
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+        self.assertEqual(seo.site_file(self.site, "/to-private"), "✗")
 
 
 class Job(unittest.TestCase):

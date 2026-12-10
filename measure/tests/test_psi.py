@@ -135,20 +135,20 @@ class SeoFetch(TmpRaw):
         resp.headers.get.return_value = ""
         resp.status = 200
         resp.geturl.return_value = "https://example.test/"
-        with mock.patch.object(seo.urllib.request, "urlopen", return_value=resp):
+        with mock.patch.object(seo.OPENER, "open", return_value=resp):
             with self.assertRaises(Challenged):
                 seo.fetch("https://example.test/", True, self.raw)
         self.assertEqual(list(self.raw.glob("*.seo.json")), [])
 
     def test_a_403_challenge_page_raises(self):
         err = urllib.error.HTTPError("https://example.test/", 403, "Forbidden", {}, io.BytesIO(self.challenge))
-        with mock.patch.object(seo.urllib.request, "urlopen", side_effect=err):
+        with mock.patch.object(seo.OPENER, "open", side_effect=err):
             with self.assertRaises(Challenged):
                 seo.fetch("https://example.test/", True, self.raw)
 
     def test_a_plain_404_is_still_just_a_page_issue(self):
         err = urllib.error.HTTPError("https://example.test/x", 404, "Not Found", {}, io.BytesIO(b"<title>Not found</title>"))
-        with mock.patch.object(seo.urllib.request, "urlopen", side_effect=err):
+        with mock.patch.object(seo.OPENER, "open", side_effect=err):
             self.assertIsNone(seo.fetch("https://example.test/x", True, self.raw))
 
 

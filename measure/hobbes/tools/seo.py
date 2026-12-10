@@ -15,9 +15,11 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 
+import address
 import challenge
 from psi import slug
 MAX_CONCURRENCY = 4
+OPENER = urllib.request.build_opener(address.PublicOnly)   # no redirect may lead to a private address
 OG_REQUIRED = ["og:title", "og:image", "og:url", "og:type"]
 
 
@@ -74,7 +76,7 @@ def fetch(url, fresh, raw, tries=4, timeout=30):
     last = None
     for attempt in range(1, tries + 1):
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with OPENER.open(req, timeout=timeout) as r:
                 charset = r.headers.get_content_charset() or "utf-8"
                 data = {
                     "html": r.read().decode(charset, "replace"),
@@ -112,7 +114,7 @@ def head_ok(levels):
 def site_file(root, path):
     try:
         req = urllib.request.Request(root + path, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with OPENER.open(req, timeout=20) as r:
             return "✓" if r.status == 200 else "✗"
     except Exception:
         return "✗"
