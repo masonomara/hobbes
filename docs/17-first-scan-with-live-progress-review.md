@@ -90,7 +90,7 @@ Cloudflare Ray ID: a679ed07b903c9ad • Your IP: Click to reveal • Performance
 
 13. The remove site button jsut isnt working, once I press continue on the modal nothing happens
     - Cause: removal closes the page's own socket with 4004, and `public/live.js` answers by opening `/`, which cancels the form that is still being sent (confirmed in Chrome with a 2-second answer: `POST /sites/remove` ends in `net::ERR_ABORTED`). A canceled request can stop the removal partway, and the page comes back with the site still listed. Item 12 also leaves it listed.
-    - [ ] Files: `public/live.js`. Check: in Chrome with a slow answer, the form isn't canceled and the site is gone from the list.
+    - [x] Files: `public/live.js`. Check: in Chrome with a slow answer, the form isn't canceled and the site is gone from the list.
 
 14. im relaly unclear what everythign deos one ach screen, keep it simple but add a little bit of information, no lonely numebrs they shoudl always be associated with something, more descriptive please, i have no way on the browser to actually tell whats happening/if it worked
     - [ ] Files: `src/sites.ts`, `public/style.css`, `test/sites.test.ts`. Check: the Sites screen and the site screen in a browser, while scanning, done, failed, and partly removed: every number says what it counts, and the text says what is happening or how it ended.

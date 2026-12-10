@@ -6,6 +6,16 @@ let busy = false;
 let again = false;
 let retry;
 
+// Opening a page cancels a form that is still being sent. Removing a site closes this page's own
+// socket before the answer is back, so once a form is sent, only its answer moves the page.
+let sending = false;
+addEventListener("submit", () => {
+  sending = true;
+});
+function leave() {
+  if (!sending) location.assign(page);
+}
+
 async function refresh() {
   if (busy) {
     again = true;
@@ -20,12 +30,12 @@ async function refresh() {
       retry = setTimeout(refresh, 10_000);
       return;
     }
-    if (res.redirected) return location.assign(page);
+    if (res.redirected) return leave();
     const next = new DOMParser().parseFromString(await res.text(), "text/html");
     for (const el of document.querySelectorAll("[data-live]")) {
       const fresh = next.getElementById(el.id);
       // Signed out, or the site was removed.
-      if (!fresh?.dataset.live) return location.assign(page);
+      if (!fresh?.dataset.live) return leave();
       if (el.innerHTML !== fresh.innerHTML) el.replaceChildren(...fresh.childNodes);
       el.toggleAttribute("data-queued", fresh.hasAttribute("data-queued"));
     }
@@ -49,7 +59,7 @@ function listen(siteId, delay = 3_000) {
   };
   socket.onclose = async (event) => {
     // Signed out, or the site was removed.
-    if (event.code === 4001 || event.code === 4004) return location.assign(page);
+    if (event.code === 4001 || event.code === 4004) return leave();
     if (opened) return setTimeout(listen, 3_000, siteId);
     // Offline, or refused. A page that has lost access is refused for good, and only the page itself says so.
     await refresh();
