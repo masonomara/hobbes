@@ -2,17 +2,13 @@ import http.client
 import json
 import os
 import socket
-import sys
-import tempfile
 import threading
 import time
 import tomllib
 import unittest
-from pathlib import Path
 from unittest import mock
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+from support import TmpDir, serve
 import server
 
 LAB_BODY = {"device": "mobile", "pages": [{"url": "https://example.test/", "label": "Home"}]}
@@ -50,8 +46,15 @@ if mode == "findings":
         print(json.dumps({"error": "failed", "message": "crawl.json is missing"}), flush=True); sys.exit(1)
     (run / "findings.json").write_text(json.dumps({"systems": [], "findings": [], "markdown": "# x"}))
     sys.exit(0)
+if mode == "resolve":
+    if "private" in behavior:
+        print(json.dumps({"error": "address", "message": "http://10.0.0.1/"}), flush=True); sys.exit(1)
+    (run / "resolve.json").write_text(json.dumps({"url": "https://www.example.test/"}))
+    sys.exit(0)
 (raw / "a.json").write_text('{"n": 1}')
 print(json.dumps({"file": "a.json"}), flush=True)
+if "early" in behavior:
+    print(json.dumps({"early": [{"key": "k", "system": "Images"}]}), flush=True)
 (raw / "b.json").write_text('{"n": 2}')
 """
 
@@ -103,21 +106,16 @@ class Validation(unittest.TestCase):
 FINDINGS_BODY = {"pages": LAB_BODY["pages"], "files": {"crawl.json": "{}", "a-mobile.psi.json": "{}"}}
 
 
-class Http(unittest.TestCase):
+class Http(TmpDir):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        job = Path(self.tmp.name) / "fake_job.py"
+        super().setUp()
+        job = self.tmp / "fake_job.py"
         job.write_text(FAKE_JOB)
-        versions = Path(self.tmp.name) / "versions.json"
+        versions = self.tmp / "versions.json"
         versions.write_text('{"lighthouse": "13.7.0"}')
         self.enterContext(mock.patch.object(server, "JOB", job))
         self.enterContext(mock.patch.object(server, "VERSIONS_FILE", versions))
-        self.httpd = server.make_server(0)
-        self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.addCleanup(self.httpd.server_close)
-        self.addCleanup(self.httpd.shutdown)
+        self.port = serve(self, server.make_server(0))
 
     def post(self, path, body, raw=False):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
@@ -196,6 +194,39 @@ class Http(unittest.TestCase):
         self.assertEqual(events[2], {"done": {"versions": {"lighthouse": "13.7.0"}}})
         self.assertEqual(len(events), 3)
 
+    def test_early_findings_reach_the_caller_before_the_job_ends(self):
+        _, text = self.post("/lab", labeled(LAB_BODY, "early"))
+        events = [json.loads(line) for line in text.splitlines()]
+        self.assertEqual(events[1], {"early": [{"key": "k", "system": "Images"}]})
+        self.assertIn("done", events[-1])
+
+    def test_resolve_replies_with_the_final_url_or_422(self):
+        status, text = self.post("/resolve", {"pages": LAB_BODY["pages"]})
+        self.assertEqual((status, json.loads(text)), (200, {"url": "https://www.example.test/"}))
+        status, text = self.post("/resolve", labeled({}, "private"))
+        self.assertEqual((status, json.loads(text)["error"]), (422, "address"))
+
+    def test_the_lock_is_free_once_a_resolve_reply_arrives(self):
+        rmtree = server.shutil.rmtree
+
+        def slow_rmtree(*args, **kwargs):
+            time.sleep(0.2)
+            rmtree(*args, **kwargs)
+
+        with mock.patch.object(server.shutil, "rmtree", slow_rmtree):
+            self.assertEqual(self.post("/resolve", {"pages": LAB_BODY["pages"]})[0], 200)
+            self.assertEqual(self.post("/resolve", {"pages": LAB_BODY["pages"]})[0], 200)
+
+    def test_every_reply_says_the_connection_closes(self):
+        for method, path, body in (("GET", "/health", None), ("POST", "/lab", {}), ("POST", "/lab", LAB_BODY),
+                                   ("POST", "/findings", FINDINGS_BODY), ("POST", "/nope", {})):
+            with self.subTest(f"{method} {path}"):
+                c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+                c.request(method, path, json.dumps(body) if body is not None else None)
+                r = c.getresponse()
+                r.read()
+                self.assertEqual(r.headers["Connection"], "close")
+
     def test_a_failed_job_ends_with_its_error_and_no_done(self):
         status, text = self.post("/lab", labeled(LAB_BODY, "challenge"))
         events = [json.loads(line) for line in text.splitlines()]
@@ -213,7 +244,7 @@ class Http(unittest.TestCase):
                 self.hang_up(path, body)
 
     def hang_up(self, path, body):
-        pid_file = Path(self.tmp.name) / "child.pid"
+        pid_file = self.tmp / "child.pid"
         pid_file.unlink(missing_ok=True)
         self.enterContext(mock.patch.dict(os.environ, FAKE_CHILD_PID=str(pid_file)))
         data = json.dumps(labeled(body, "silent")).encode()
@@ -232,7 +263,6 @@ class Http(unittest.TestCase):
             status, text = self.post("/findings", labeled(FINDINGS_BODY, "slow"))
         self.assertEqual(status, 422)
         self.assertEqual(json.loads(text)["error"], "timeout")
-        wait_for(lambda: not server.busy.locked())
         self.assertEqual(self.post("/findings", FINDINGS_BODY)[0], 200)
 
 

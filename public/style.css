@@ -33,6 +33,16 @@ dialog { text-align: left; width: min(20rem, calc(100vw - 2.5rem)); padding: 1.2
 dialog::backdrop { background: rgb(0 0 0 / 0.6); }
 .sign-in form, dialog form { display: grid; gap: 0.75rem; }
 dialog .button { width: 100%; margin-top: 0.75rem; }
+.state { margin: 0.5rem 0 1.5rem; color: var(--muted); }
+main > div h2 { font-size: 1rem; font-weight: 600; margin: 0; }
+.score { font-size: 3rem; font-weight: 600; line-height: 1.1; margin: 0.25rem 0 1.5rem; font-variant-numeric: tabular-nums; }
+.score span { font-size: 1.125rem; font-weight: 400; }
+.rows { list-style: none; margin: 0 0 1.5rem; padding: 0; font-variant-numeric: tabular-nums; }
+.rows li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
+.rows li:has(progress) { display: grid; grid-template-columns: 11rem 1fr 6rem; }
+.rows progress + span { text-align: right; }
+progress { width: 100%; accent-color: var(--text); }
+button:disabled { opacity: 0.6; cursor: default; }
 
 /* The landing page is always dark: :root's light-dark() colors follow color-scheme. */
 :root:has(.landing) { color-scheme: dark; --accent: #ff8a1f; background: #0b0b0c; }
@@ -43,5 +53,7 @@ dialog .button { width: 100%; margin-top: 0.75rem; }
 .landing p { margin: 0; }
 .landing .primary { background: var(--accent); border-color: var(--accent); color: #0b0b0c; }
 @media (max-width: 36rem) {
+  .rows li:has(progress) { grid-template-columns: 1fr auto; gap: 0.25rem 1rem; }
+  .rows li:has(progress) progress { grid-row: 2; grid-column: 1 / -1; }
   .landing main { padding-top: 2rem; }
 }

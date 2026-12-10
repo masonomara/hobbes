@@ -1,48 +1,41 @@
 #!/usr/bin/env python3
 """
-evaluation.py — the problem catalog. Reads a cycle's raw artifacts and emits a
-dense, deterministic 02-evaluation.md: every problem, with verbatim evidence, for an
-agent. Step after baseline.py (which captures) and before the plan (which groups,
-fixes, and rates effort/impact). See hobbes/templates/02-evaluation-template.md.
+evaluation.py — the problem catalog. Reads a scan's raw artifacts into a dense,
+deterministic list of findings: every problem, with verbatim evidence, for an agent.
+job.py turns it into findings.json (as_json() and render()).
 
-WHY DETERMINISTIC: findings get rebuilt every cycle. Same raw → same findings,
+WHY DETERMINISTIC: findings get rebuilt every scan. Same raw → same findings,
 IDs and all. Everything here is extracted and sorted, never written fresh per
 run. The fix, the effort, the impact, and the source-file root cause are NOT
 here on purpose. Those are judgment, and judgment lives in the plan.
 
-Sources, all under the cycle's raw/:
+Sources, all under raw/:
   raw/*.psi.json   — PSI/Lighthouse per golden page × mobile/desktop (A11Y, PERF, BP)
+  raw/*.axe.json   — the full axe-core pass, for the rules Lighthouse doesn't run (A11Y)
   raw/*.seo.json   — page HTML per golden page (SEO specifics, re-parsed)
   raw/crawl.json   — SiteOne whole-site crawl (sitewide SEO/A11Y/SEC/BP counts + detail)
 
-USAGE:
-  python3 hobbes/tools/evaluation.py                 # newest cycle folder with raw/
-  python3 hobbes/tools/evaluation.py --run-dir DIR   # a specific cycle folder
-  python3 hobbes/tools/evaluation.py --out PATH      # write elsewhere
+USAGE (the parity checks against Hazel's copy run it this way):
+  python3 hobbes/tools/evaluation.py --run-dir DIR   # writes DIR/02-evaluation.md
+  python3 hobbes/tools/evaluation.py --run-dir DIR --out PATH
 """
 
+import argparse
 import json
 import re
 import sys
 import urllib.parse
-from collections import Counter
 from pathlib import Path
 
-TOOLS = Path(__file__).resolve().parent
-HOBBES = TOOLS.parent
-sys.path.insert(0, str(TOOLS))
-from crawl import count_for, detail_rows, header_set, rollup_texts, table_rows
-
-# Reuse the capture tools' logic so findings can't drift from the scorecard.
-from psi import DEFAULT_URLS, a11y_audit_failed, slug as psi_slug
-from psi import cache_path as psi_cache
-from seo import OG_REQUIRED, Page, head_ok
-from seo import cache_path as seo_cache
-
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # python3 -I leaves this folder out
 import config
+from crawl import count_for, detail_rows, flagged, header_set, rollup_texts, table_rows
+from psi import DEFAULT_URLS, a11y_audit_failed, audit, axe_path, score, unique_labels
+from psi import cache_path as psi_cache
+from seo import OG_REQUIRED, head_ok, parse_page
+from seo import cache_path as seo_cache
 from systems import SYSTEMS, system_for
 
-GOLDEN = {url: label for label, url in DEFAULT_URLS}
 STRATS = ("mobile", "desktop")
 
 # ── static knowledge overlay: id -> (what it is, why it matters / where it lives) ──
@@ -124,16 +117,21 @@ BP_KNOW = {
         "Browser-level warnings; open the raw audit for the specifics.",
     ),
 }
-
-
-def latest_run_dir():
-    base = HOBBES / "cycle"
-    cands = sorted(
-        (d for d in base.glob("[0-9]" * 4 + "-*") if (d / "raw").is_dir()), reverse=True
-    )
-    if not cands:
-        sys.exit(f"✗ no cycle folder with raw/ under {base}")
-    return cands[0]
+BP_CRAWL_WHY = {
+    "Invalid inline SVGs": "Malformed inline SVG markup — can render wrong or bloat the DOM. Usually a template partial or a third-party-injected icon.",
+    "Duplicate inline SVGs": "The same SVG inlined many times instead of defined once and referenced (<use>). Minor HTML bloat; common where an icon set is inlined per use — low priority.",
+    "Non-clickable phone numbers": "A phone number shown as text with no tel: link. On mobile it can't be tapped to call.",
+    "Large inline SVGs": "Oversized inline SVGs bloat the HTML payload — consider an external asset or <use> reference.",
+    "DOM depth": "Deeply nested DOM raises style/layout cost and memory. Usually a section/snippet nesting issue.",
+}
+# SiteOne's best-practices table folds in checks other domains already own.
+# skip them here so a problem is reported once, in its home section.
+BP_CRAWL_SKIP = {
+    "Heading structure",
+    "Title uniqueness",
+    "Description uniqueness",
+    "Brotli support",
+}
 
 
 def trunc(s, n):
@@ -142,11 +140,11 @@ def trunc(s, n):
 
 
 def kb(n):
-    return f"{round((n or 0) / 1024)} KB"
+    return f"{round(n / 1024)} KB"
 
 
 def ms(n):
-    return f"{round(n or 0)} ms"
+    return f"{round(n)} ms"
 
 
 def short_url(u):
@@ -179,228 +177,156 @@ def detail_evidence(rows, cap=6):
     return ev
 
 
-def node_evidence(nodes, raw_glob):
-    """The first three nodes as selector + snippet lines, then +N for the rest."""
-    ev = []
-    for sel, snip in nodes[:3]:
-        ev.append(f"`{trunc(sel, 100)}`")
-        if snip:
-            ev.append(f"  ↳ {trunc(snip, 120)}")
-    if len(nodes) > 3:
-        ev.append(f"(+{len(nodes) - 3} more node(s) — see {raw_glob})")
-    return ev
+def detail_measured(rows):
+    """The totals over HTML-report detail rows."""
+    crit = sum(1 for r in rows if r["severity"] == "critical")
+    total = f"{sum(r['occurs'] for r in rows)} element(s) across {len(rows)} pattern(s)"
+    return f"{total} · {crit} critical" if crit else total
+
+
+def count_text(r):
+    return f"{int(r.get('critical') or 0)} critical, {int(r.get('warning') or 0)} warning"
 
 
 def heading_tree(levels):
     return " → ".join(f"h{lv}" for lv in levels[:12]) + ("…" if len(levels) > 12 else "")
 
 
-def flagged(r):
-    """A SiteOne count-table row's critical + warning total."""
-    return int(r.get("critical") or 0) + int(r.get("warning") or 0)
-
-
 def pages():
-    """DEFAULT_URLS with each repeated label made unique, as psi.ranges does, so pages that
-    share a label (two /products/... URLs without labels) don't overwrite each other."""
-    counts = Counter(label for label, _ in DEFAULT_URLS)
-    return [(f"{label} ({url})" if counts[label] > 1 else label, url) for label, url in DEFAULT_URLS]
+    return unique_labels(DEFAULT_URLS)
 
 
 # ── loaders ──────────────────────────────────────────────────────────────────
+def _load_runs(raw, path, field):
+    """{(label, strategy): the file's `field`} for each page × device that has a file."""
+    return {(label, strat): json.loads(f.read_text()).get(field, {})
+            for label, url in pages() for strat in STRATS
+            if (f := path(raw, url, strat)).exists()}
+
+
 def load_psi(raw):
-    out = {}
-    for label, url in pages():
-        for strat in STRATS:
-            f = psi_cache(raw, url, strat)
-            if f.exists():
-                lh = json.loads(f.read_text()).get("lighthouseResult", {})
-                out[(label, strat)] = lh
-    return out
+    return _load_runs(raw, psi_cache, "lighthouseResult")
 
 
 def load_axe(raw):
-    out = {}
-    for label, url in pages():
-        for strat in STRATS:
-            f = raw / f"{psi_slug(url)}-{strat}.axe.json"
-            if f.exists():
-                out[(label, strat)] = json.loads(f.read_text()).get("axe", {})
-    return out
+    return _load_runs(raw, axe_path, "axe")
 
 
 def load_seo(raw):
-    out = {}
-    for label, url in pages():
-        f = seo_cache(raw, url)
-        if f.exists():
-            out[label] = json.loads(f.read_text()).get("html", "")
-    return out
-
-
-def load_crawl(raw):
-    f = raw / "crawl.json"
-    return json.loads(f.read_text()) if f.exists() else None
-
-
-class RichPage(Page):
-    """seo.py's Page, plus the specifics findings needs: image srcs and heading text."""
-
-    def __init__(self):
-        super().__init__()
-        self.img_list = []  # (src, alt-or-None)
-        self.heading_list = []  # [level, text]
-        self._cur_h = None
-
-    def handle_starttag(self, tag, attrs):
-        super().handle_starttag(tag, attrs)
-        a = dict(attrs)
-        if tag == "img":
-            self.img_list.append((a.get("src", ""), a.get("alt")))
-        elif tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
-            self._cur_h = [int(tag[1]), ""]
-            self.heading_list.append(self._cur_h)
-
-    def handle_endtag(self, tag):
-        super().handle_endtag(tag)
-        if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
-            self._cur_h = None
-
-    def handle_data(self, data):
-        super().handle_data(data)
-        if self._cur_h is not None:
-            self._cur_h[1] += data
-
-
-def parse_page(html):
-    p = RichPage()
-    p.feed(html or "")
-    return p
+    return {label: json.loads(f.read_text()).get("html", "")
+            for label, url in pages() if (f := seo_cache(raw, url)).exists()}
 
 
 # ── domain extractors: each returns a list of finding dicts ──────────────────
-def F(title, what, why, source, target, measured, golden, site, evidence, *, key):
-    return dict(
-        title=title,
-        what=what,
-        why=why,
-        source=source,
-        target=target,
-        measured=measured,
-        golden=golden,
-        site=site,
-        evidence=evidence,
-        key=key,
-    )
+def finding(**fields):
+    """A finding's fields, the ones as_json() lists. `golden` and `site` say where it applies."""
+    return {"golden": "", "site": "", **fields}
 
 
-def a11y_findings(psi, crawl):
-    agg = {}  # rule -> {pages:set, nodes:{selector:snippet}, title}
-    for (label, strat), lh in psi.items():
-        cat = lh.get("categories", {}).get("accessibility", {})
-        au = lh.get("audits", {})
-        for ref in cat.get("auditRefs", []):
-            a = au.get(ref["id"], {})
-            if a11y_audit_failed(
-                a
-            ):  # shared predicate with psi.py. scorecard §D and this catalog can't disagree
-                e = agg.setdefault(
-                    ref["id"],
-                    {"pages": set(), "nodes": {}, "title": a.get("title", "")},
-                )
-                e["pages"].add(f"{label} — {strat}")
-                for it in a.get("details", {}).get("items", []):
-                    nd = it.get("node", {}) or {}
-                    sel = nd.get("selector") or ""
-                    if sel:
-                        e["nodes"][sel] = (nd.get("snippet") or "").strip()
+def rule_findings(agg, engine, key_prefix, raw_glob):
+    """One finding per failing accessibility rule, the most nodes first.
+    agg: rule -> {title, why, pages: set, nodes: {selector: snippet}}"""
     out = []
     for rule in sorted(agg, key=lambda r: (-len(agg[r]["nodes"]), r)):
         e = agg[rule]
         what, why = A11Y_KNOW.get(
-            rule, (e["title"] or rule, "Failing axe-core accessibility check.")
+            rule, (e["title"] or rule, e["why"] or "Failing axe-core accessibility check.")
         )
         nodes = sorted(e["nodes"].items())
-        ev = node_evidence(nodes, "raw/*.psi.json")
+        ev = []
+        for sel, snip in nodes[:3]:
+            ev.append(f"`{trunc(sel, 100)}`")
+            if snip:
+                ev.append(f"  ↳ {trunc(snip, 120)}")
+        if len(nodes) > 3:
+            ev.append(f"(+{len(nodes) - 3} more node(s) — see {raw_glob})")
         out.append(
-            F(
-                f"{rule} — {len(nodes)} node(s)",
-                what,
-                why,
-                f"PSI Lighthouse · accessibility · `{rule}`",
-                "0 failing a11y audits (BASELINE §D)",
-                f"{len(nodes)} node(s), {len(e['pages'])} run(s)",
-                ", ".join(sorted(e["pages"])),
-                "",
-                ev,
-                key=f"a11y/lighthouse/{rule}",
+            finding(
+                title=f"{rule} — {len(nodes)} node(s)",
+                what=what,
+                why=why,
+                source=f"{engine} · `{rule}`",
+                target="0 failing a11y audits (BASELINE §D)",
+                measured=f"{len(nodes)} node(s), {len(e['pages'])} run(s)",
+                golden=", ".join(sorted(e["pages"])),
+                evidence=ev,
+                key=f"{key_prefix}/{rule}",
             )
         )
-    # sitewide a11y from the crawl. one finding per SiteOne analysis, carrying the
-    # offending element, its occurrence count, and the affected URLs from the HTML
-    # report. PSI rules above stay authoritative for the golden path. this is the
-    # scale AND the specifics beyond it.
+    return out
+
+
+def lighthouse_a11y_findings(psi):
+    agg = {}
+    for (label, strat), lh in psi.items():
+        for ref in lh.get("categories", {}).get("accessibility", {}).get("auditRefs", []):
+            a = lh.get("audits", {}).get(ref["id"], {})
+            if not a11y_audit_failed(a):
+                continue
+            e = agg.setdefault(
+                ref["id"], {"title": a.get("title", ""), "why": "", "pages": set(), "nodes": {}}
+            )
+            e["pages"].add(f"{label} — {strat}")
+            for it in a.get("details", {}).get("items", []):
+                nd = it.get("node", {}) or {}
+                if sel := nd.get("selector"):
+                    e["nodes"][sel] = (nd.get("snippet") or "").strip()
+    return rule_findings(agg, "PSI Lighthouse · accessibility", "a11y/lighthouse", "raw/*.psi.json")
+
+
+def crawl_a11y_findings(crawl):
+    """Sitewide a11y from the crawl. One finding per SiteOne analysis, carrying the offending
+    element, its occurrence count, and the affected URLs from the HTML report. Lighthouse's rules
+    stay authoritative for the golden path. This is the scale AND the specifics beyond it."""
     tables = crawl.get("tables", {})
     n = len(table_rows(tables, "seo"))
     texts = rollup_texts(crawl)
     by_analysis = {}
     for r in detail_rows(crawl, domain="accessibility"):
         by_analysis.setdefault(r["analysis"], []).append(r)
-    if by_analysis:
-        for analysis in sorted(
-            by_analysis, key=lambda a: -sum(x["occurs"] for x in by_analysis[a])
-        ):
-            rows = by_analysis[analysis]
-            name, why, needle = CRAWL_A11Y_KNOW.get(
-                analysis,
-                (analysis.replace("-", " ").capitalize(),
-                 "Accessibility issue SiteOne flagged across the site.", ""),
+    out = []
+    for analysis, rows in sorted(
+        by_analysis.items(), key=lambda kv: -sum(r["occurs"] for r in kv[1])
+    ):
+        name, why, needle = CRAWL_A11Y_KNOW.get(
+            analysis,
+            (analysis.replace("-", " ").capitalize(),
+             "Accessibility issue SiteOne flagged across the site.", ""),
+        )
+        page_count = count_for(texts, needle) if needle else 0
+        out.append(
+            finding(
+                title=f"{name} (sitewide)",
+                what=f"{name} — flagged across the crawl.",
+                why=why,
+                source="SiteOne crawl · accessibility detail",
+                target="0 issues (BASELINE §F)",
+                measured=detail_measured(rows),
+                site=f"{page_count} page(s)" if page_count else f"{n} pages crawled",
+                evidence=detail_evidence(rows),
+                key=f"a11y/siteone/{analysis}",
             )
-            crit = sum(1 for x in rows if x["severity"] == "critical")
-            occ = sum(x["occurs"] for x in rows)
-            pages = count_for(texts, needle) if needle else 0
-            measured = f"{occ} element(s) across {len(rows)} pattern(s)"
-            if crit:
-                measured += f" · {crit} critical"
-            out.append(
-                F(
-                    f"{name} (sitewide)",
-                    f"{name} — flagged across the crawl.",
-                    why,
-                    "SiteOne crawl · accessibility detail",
-                    "0 issues (BASELINE §F)",
-                    measured,
-                    "",
-                    f"{pages} page(s)" if pages else f"{n} pages crawled",
-                    detail_evidence(rows),
-                    key=f"a11y/siteone/{analysis}",
-                )
+        )
+    if out:
+        return out
+    # no report detail (it couldn't be parsed): the blunt per-analysis counts from the JSON table.
+    acc = sorted(
+        (r for r in table_rows(tables, "accessibility") if flagged(r) > 0), key=lambda r: -flagged(r)
+    )
+    if acc:
+        out.append(
+            finding(
+                title="Sitewide a11y prevalence",
+                what="How widespread the a11y gaps are across the whole site — element-level counts.",
+                why="SiteOne's per-analysis totals over every crawled page. The PSI rules above are authoritative for the golden path; this shows the scale beyond it.",
+                source="SiteOne crawl · accessibility table",
+                target="0 issues (BASELINE §F)",
+                measured=f"{sum(flagged(r) for r in acc)} flagged element(s) across {n} pages",
+                site=f"{n} pages crawled",
+                evidence=[f"{r.get('analysisName')}: {count_text(r)}" for r in acc],
+                key="a11y/siteone/prevalence",
             )
-    else:
-        # fallback for an old cache crawled before the HTML report was parsed:
-        # the blunt per-analysis counts from the JSON table.
-        acc = [r for r in table_rows(tables, "accessibility") if flagged(r) > 0]
-        if acc:
-            acc.sort(key=lambda r: -flagged(r))
-            total = sum(flagged(r) for r in acc)
-            out.append(
-                F(
-                    "Sitewide a11y prevalence",
-                    "How widespread the a11y gaps are across the whole site — element-level counts.",
-                    "SiteOne's per-analysis totals over every crawled page. The PSI rules above are authoritative for the golden path; this shows the scale beyond it.",
-                    "SiteOne crawl · accessibility table",
-                    "0 issues (BASELINE §F)",
-                    f"{total} flagged element(s) across {n} pages",
-                    "",
-                    f"{n} pages crawled",
-                    [
-                        f"{r.get('analysisName')}: {int(r.get('critical') or 0)} critical, "
-                        f"{int(r.get('warning') or 0)} warning"
-                        for r in acc
-                    ],
-                    key="a11y/siteone/prevalence",
-                )
-            )
+        )
     return out
 
 
@@ -413,7 +339,7 @@ def _axe_target(node):
 
 def axe_findings(axe, psi):
     """Rules the full axe-core pass failed that Lighthouse's accessibility category doesn't run.
-    Lighthouse's rules stay in a11y_findings, so each rule is reported once."""
+    Lighthouse's rules stay in lighthouse_a11y_findings, so each rule is reported once."""
     lh_rules = {
         ref["id"]
         for lh in psi.values()
@@ -426,33 +352,12 @@ def axe_findings(axe, psi):
                 continue
             e = agg.setdefault(
                 v["id"],
-                {"pages": set(), "nodes": {}, "help": v.get("help", ""),
-                 "desc": v.get("description", "")},
+                {"title": v.get("help", ""), "why": v.get("description", ""), "pages": set(), "nodes": {}},
             )
             e["pages"].add(f"{label} — {strat}")
             for n in v.get("nodes", []):
                 e["nodes"][_axe_target(n)] = (n.get("html") or "").strip()
-    out = []
-    for rule in sorted(agg, key=lambda r: (-len(agg[r]["nodes"]), r)):
-        e = agg[rule]
-        what, why = A11Y_KNOW.get(rule, (e["help"] or rule, e["desc"] or "Failing axe-core accessibility check."))
-        nodes = sorted(e["nodes"].items())
-        ev = node_evidence(nodes, "raw/*.axe.json")
-        out.append(
-            F(
-                f"{rule} — {len(nodes)} node(s)",
-                what,
-                why,
-                f"axe-core · `{rule}`",
-                "0 failing a11y audits (BASELINE §D)",
-                f"{len(nodes)} node(s), {len(e['pages'])} run(s)",
-                ", ".join(sorted(e["pages"])),
-                "",
-                ev,
-                key=f"a11y/axe/{rule}",
-            )
-        )
-    return out
+    return rule_findings(agg, "axe-core", "a11y/axe", "raw/*.axe.json")
 
 
 def seo_findings(seo_html, crawl):
@@ -460,7 +365,7 @@ def seo_findings(seo_html, crawl):
     texts = rollup_texts(crawl)
     seo_rows = table_rows(tables, "seo")
     n = len(seo_rows)
-    parsed = {lbl: parse_page(html) for lbl, html in seo_html.items()}
+    parsed = {lbl: parse_page(html or "") for lbl, html in seo_html.items()}
     out = []
 
     # 1 — missing meta descriptions
@@ -474,16 +379,16 @@ def seo_findings(seo_html, crawl):
     ]
     if miss_desc or g_desc:
         out.append(
-            F(
-                "Missing meta descriptions",
-                "Pages with no <meta name=description>.",
-                "Google then invents the SERP snippet from page text — usually worse copy, lower click-through. Listing/policy/system pages often have none unless the template or CMS sets one.",
-                "SiteOne crawl · seo table  ·  seo.py · golden path",
-                "Every page (BASELINE §E + §F)",
-                f"{len(miss_desc)} of {n} sitewide; golden: {', '.join(g_desc) or 'none'}",
-                ", ".join(g_desc),
-                f"{len(miss_desc)} / {n}",
-                miss_desc or ["(none sitewide)"],
+            finding(
+                title="Missing meta descriptions",
+                what="Pages with no <meta name=description>.",
+                why="Google then invents the SERP snippet from page text — usually worse copy, lower click-through. Listing/policy/system pages often have none unless the template or CMS sets one.",
+                source="SiteOne crawl · seo table  ·  seo.py · golden path",
+                target="Every page (BASELINE §E + §F)",
+                measured=f"{len(miss_desc)} of {n} sitewide; golden: {', '.join(g_desc) or 'none'}",
+                golden=", ".join(g_desc),
+                site=f"{len(miss_desc)} / {n}",
+                evidence=miss_desc or ["(none sitewide)"],
                 key="seo/description-missing",
             )
         )
@@ -502,9 +407,10 @@ def seo_findings(seo_html, crawl):
             r.get("urlPathAndQuery") or "",
         ),
     )
-    ev = []
+    ev, g_head = [], []
     for lbl, p in parsed.items():
         if p.h1 != 1 or not head_ok(p.headings):
+            g_head.append(lbl)
             ev.append(
                 f"golden {lbl}: {p.h1} h1, order {'ok' if head_ok(p.headings) else 'BROKEN'} — {heading_tree(p.headings)}"
             )
@@ -517,20 +423,16 @@ def seo_findings(seo_html, crawl):
         ev.append(f"(+{len(head_rows) - 8} more page(s) with heading errors)")
     if ev:
         out.append(
-            F(
-                "Heading structure (single H1 + order)",
-                "Pages with no/multiple H1 or a skipped heading level.",
-                "Headings are the outline assistive tech and search engines read. A skipped level (h1→h3) or a second h1 breaks that outline. A common cause: section/card heading levels (h2/h3/h5) drift when sections are reordered or a banner ships an h1.",
-                "SiteOne crawl · seo-headings  ·  seo.py · golden path",
-                "Single H1 + ordered headings, all pages (BASELINE §E/§F)",
-                f"{multi_h1} multi-H1, {skipped} skipped-level of {n}",
-                ", ".join(
-                    lbl
-                    for lbl, p in parsed.items()
-                    if p.h1 != 1 or not head_ok(p.headings)
-                ),
-                f"{len(head_rows)} / {n} pages with heading errors",
-                ev,
+            finding(
+                title="Heading structure (single H1 + order)",
+                what="Pages with no/multiple H1 or a skipped heading level.",
+                why="Headings are the outline assistive tech and search engines read. A skipped level (h1→h3) or a second h1 breaks that outline. A common cause: section/card heading levels (h2/h3/h5) drift when sections are reordered or a banner ships an h1.",
+                source="SiteOne crawl · seo-headings  ·  seo.py · golden path",
+                target="Single H1 + ordered headings, all pages (BASELINE §E/§F)",
+                measured=f"{multi_h1} multi-H1, {skipped} skipped-level of {n}",
+                golden=", ".join(g_head),
+                site=f"{len(head_rows)} / {n} pages with heading errors",
+                evidence=ev,
                 key="seo/heading-structure",
             )
         )
@@ -538,13 +440,11 @@ def seo_findings(seo_html, crawl):
     # 3 — image alt coverage (golden specifics; node detail is in A11Y)
     ev, g_alt = [], []
     for lbl, p in parsed.items():
-        missing = [
-            src for src, alt in p.img_list if alt is None or not (alt or "").strip()
-        ]
+        missing = [src for src, alt in p.images if not (alt or "").strip()]
         if missing:
             g_alt.append(lbl)
             ev.append(
-                f"golden {lbl}: {len(missing)} of {len(p.img_list)} img(s) missing alt"
+                f"golden {lbl}: {len(missing)} of {len(p.images)} img(s) missing alt"
             )
             for src in missing[:3]:
                 ev.append(f"  ↳ {short_url(src)}")
@@ -552,16 +452,15 @@ def seo_findings(seo_html, crawl):
                 ev.append(f"  (+{len(missing) - 3} more on this page)")
     if ev:
         out.append(
-            F(
-                "Image alt coverage",
-                "Images on the page with no alt attribute (coverage, not quality).",
-                "Same gap as the A11Y image-alt rule, seen from the SEO side. Coverage only — whether the alt that exists is meaningful is the manual pass. Content/card images get alt from the CMS/admin image field or the template <img>.",
-                "seo.py · golden path",
-                "All images have alt (BASELINE §E)",
-                f"golden pages failing: {', '.join(g_alt)}",
-                ", ".join(g_alt),
-                "",
-                ev,
+            finding(
+                title="Image alt coverage",
+                what="Images on the page with no alt attribute (coverage, not quality).",
+                why="Same gap as the A11Y image-alt rule, seen from the SEO side. Coverage only — whether the alt that exists is meaningful is the manual pass. Content/card images get alt from the CMS/admin image field or the template <img>.",
+                source="seo.py · golden path",
+                target="All images have alt (BASELINE §E)",
+                measured=f"golden pages failing: {', '.join(g_alt)}",
+                golden=", ".join(g_alt),
+                evidence=ev,
                 key="seo/image-alt",
             )
         )
@@ -573,28 +472,25 @@ def seo_findings(seo_html, crawl):
         for r in og_rows
         if not (r.get("ogTitle") or "").strip() or not (r.get("ogImage") or "").strip()
     )
-    ev = []
+    ev, g_og = [], []
     for lbl, p in parsed.items():
         gone = [r.replace("og:", "") for r in OG_REQUIRED if not p.metas.get(r)]
         if gone:
+            g_og.append(lbl)
             ev.append(f"golden {lbl}: missing {', '.join(gone)}")
     if ev or og_miss:
-        ev += [f"sitewide: {len(og_miss)} of {n} page(s) missing og:title or og:image"]
+        ev.append(f"sitewide: {len(og_miss)} of {n} page(s) missing og:title or og:image")
         out.append(
-            F(
-                "Open Graph / Twitter tags",
-                "Pages missing og:title/og:image (and the rest of the OG/Twitter set).",
-                "These control the link preview when the page is shared (social, iMessage, etc.). Missing them = an ugly or blank share card. Set in the document <head>; many templates ship them but custom pages can drop them.",
-                "seo.py · golden path  ·  SiteOne crawl · open-graph",
-                "OG/Twitter present, all pages",
-                f"{len(og_miss)} of {n} sitewide",
-                ", ".join(
-                    lbl
-                    for lbl, p in parsed.items()
-                    if any(not p.metas.get(r) for r in OG_REQUIRED)
-                ),
-                f"{len(og_miss)} / {n}",
-                ev,
+            finding(
+                title="Open Graph / Twitter tags",
+                what="Pages missing og:title/og:image (and the rest of the OG/Twitter set).",
+                why="These control the link preview when the page is shared (social, iMessage, etc.). Missing them = an ugly or blank share card. Set in the document <head>; many templates ship them but custom pages can drop them.",
+                source="seo.py · golden path  ·  SiteOne crawl · open-graph",
+                target="OG/Twitter present, all pages",
+                measured=f"{len(og_miss)} of {n} sitewide",
+                golden=", ".join(g_og),
+                site=f"{len(og_miss)} / {n}",
+                evidence=ev,
                 key="seo/open-graph",
             )
         )
@@ -607,16 +503,14 @@ def seo_findings(seo_html, crawl):
     ]
     if dups:
         out.append(
-            F(
-                "Duplicate page titles",
-                "Two or more pages share an identical <title>.",
-                "Search engines can't tell the pages apart and may pick the wrong one to rank. Usually two collections/pages built from the same title source.",
-                "SiteOne crawl · non-unique-titles",
-                "0 duplicate titles (BASELINE §F)",
-                f"{len(dups)} duplicated title(s)",
-                "",
-                "",
-                [f'"{trunc(r.get("title"), 70)}" ×{r.get("count")}' for r in dups],
+            finding(
+                title="Duplicate page titles",
+                what="Two or more pages share an identical <title>.",
+                why="Search engines can't tell the pages apart and may pick the wrong one to rank. Usually two collections/pages built from the same title source.",
+                source="SiteOne crawl · non-unique-titles",
+                target="0 duplicate titles (BASELINE §F)",
+                measured=f"{len(dups)} duplicated title(s)",
+                evidence=[f'"{trunc(r.get("title"), 70)}" ×{r.get("count")}' for r in dups],
                 key="seo/title-duplicate",
             )
         )
@@ -632,16 +526,14 @@ def seo_findings(seo_html, crawl):
     )
     if dup_desc:
         out.append(
-            F(
-                "Duplicate meta descriptions",
-                "Two or more pages share an identical meta description.",
-                "Duplicate descriptions blur how pages differ in search and weaken each snippet; templated descriptions repeated across products/collections are the usual cause. (Empty descriptions are counted in the missing-description finding above, not here.)",
-                "SiteOne crawl · non-unique-descriptions",
-                "0 duplicate descriptions (BASELINE §F)",
-                f"{len(dup_desc)} duplicated description(s)",
-                "",
-                "",
-                [
+            finding(
+                title="Duplicate meta descriptions",
+                what="Two or more pages share an identical meta description.",
+                why="Duplicate descriptions blur how pages differ in search and weaken each snippet; templated descriptions repeated across products/collections are the usual cause. (Empty descriptions are counted in the missing-description finding above, not here.)",
+                source="SiteOne crawl · non-unique-descriptions",
+                target="0 duplicate descriptions (BASELINE §F)",
+                measured=f"{len(dup_desc)} duplicated description(s)",
+                evidence=[
                     f'"{trunc(r.get("description"), 70)}" ×{r.get("count")}'
                     for r in dup_desc
                 ],
@@ -653,16 +545,14 @@ def seo_findings(seo_html, crawl):
     broken = table_rows(tables, "404")
     if broken:
         out.append(
-            F(
-                "Broken links (4xx/5xx)",
-                "A linked URL returns an error status.",
-                "Dead end for users and crawlers; wastes crawl budget and leaks link equity. Fix the link or restore/redirect the target.",
-                "SiteOne crawl · 404 table",
-                "0 broken links (BASELINE §F)",
-                f"{len(broken)} broken",
-                "",
-                "",
-                [f"{r.get('url')} ({r.get('statusCode')})" for r in broken],
+            finding(
+                title="Broken links (4xx/5xx)",
+                what="A linked URL returns an error status.",
+                why="Dead end for users and crawlers; wastes crawl budget and leaks link equity. Fix the link or restore/redirect the target.",
+                source="SiteOne crawl · 404 table",
+                target="0 broken links (BASELINE §F)",
+                measured=f"{len(broken)} broken",
+                evidence=[f"{r.get('url')} ({r.get('statusCode')})" for r in broken],
                 key="seo/broken-links",
             )
         )
@@ -698,10 +588,8 @@ def lh_text(audit):
 
 
 def _item_url(it):
-    s = it.get("source")
-    if isinstance(s, dict):
-        s = s.get("url")
-    return it.get("url") or s or it.get("groupLabel") or it.get("group") or ""
+    source = it.get("source")
+    return it.get("url") or (source.get("url") if isinstance(source, dict) else source)
 
 
 def _item_label(it):
@@ -711,10 +599,7 @@ def _item_label(it):
     audit falls back to its Lighthouse displayValue — never dropped."""
     if not isinstance(it, dict):
         return trunc(str(it), 90)
-    s = it.get("source")
-    if isinstance(s, dict):
-        s = s.get("url")
-    u = it.get("url") or s
+    u = _item_url(it)
     if isinstance(u, str) and u.startswith("http"):
         return short_url(u)
     node = it.get("node")
@@ -770,25 +655,22 @@ def _flatten_items(items):
                 yield it
 
 
-def perf_findings(psi, crawl):
-    out = []
-    # ── overview: lab perf + the metrics behind it, per page × device ──
-    # the score range is computed from the runs, not hand-typed, so it can't drift.
+def _metric_text(lh, aid, div, digits):
+    v = audit(lh, aid, lambda v: round(v / div, digits))
+    return "—" if v is None else v
+
+
+def lab_score_finding(psi):
+    """Lab perf and the metrics behind it, per page × device. The score range is computed from
+    the runs, not hand-typed, so it can't drift."""
     ev, scores = [], []
-    for label, url in pages():
+    for label, _ in pages():
         for strat in STRATS:
             lh = psi.get((label, strat))
             if not lh:
                 continue
-            au = lh.get("audits", {})
-
-            def num(aid, div=1000, nd=2):
-                v = au.get(aid, {}).get("numericValue")
-                return round(v / div, nd) if v is not None else "—"
-
-            perf = lh.get("categories", {}).get("performance", {}).get("score")
-            perf = round(perf * 100) if perf is not None else None
-            if isinstance(perf, int):
+            perf = score(lh, "performance")
+            if perf is not None:
                 scores.append(perf)
             warns = lh.get("runWarnings") or []
             cut = (
@@ -796,31 +678,32 @@ def perf_findings(psi, crawl):
             )
             ev.append(
                 f"{label} — {strat}: perf {perf if perf is not None else '—'}{cut} · "
-                f"LCP {num('largest-contentful-paint')}s · TBT {num('total-blocking-time', 1, 0)}ms · "
-                f"SI {num('speed-index')}s · CLS {num('cumulative-layout-shift', 1, 3)}"
+                f"LCP {_metric_text(lh, 'largest-contentful-paint', 1000, 2)}s · "
+                f"TBT {_metric_text(lh, 'total-blocking-time', 1, 0)}ms · "
+                f"SI {_metric_text(lh, 'speed-index', 1000, 2)}s · "
+                f"CLS {_metric_text(lh, 'cumulative-layout-shift', 1, 3)}"
             )
     rng = f"{min(scores)}–{max(scores)}" if scores else "—"
-    out.append(
-        F(
-            "Lab performance below target",
-            "Lighthouse Performance score and the lab metrics behind it, per page × device.",
-            "PSI's mobile run is a fixed heavy throttle (Moto G4 / slow-4G / 4× CPU), so mobile scores run far below desktop and a heavy page can be cut before network-idle (LCP marked ✗cut — treat that LCP as unknown, not as the failure). Cross-check the real-user verdict in 01-baseline.md §C: CrUX may already pass even where lab fails. The pass bar is still lab ≥ 90.",
-            "PSI Lighthouse · performance",
-            "Performance ≥ 90, mobile + desktop (BASELINE Targets)",
-            f"score range {rng} across runs (see §A)",
-            "all golden pages × device",
-            "",
-            ev,
-            key="perf/lab-score",
-        )
+    return finding(
+        title="Lab performance below target",
+        what="Lighthouse Performance score and the lab metrics behind it, per page × device.",
+        why="PSI's mobile run is a fixed heavy throttle (Moto G4 / slow-4G / 4× CPU), so mobile scores run far below desktop and a heavy page can be cut before network-idle (LCP marked ✗cut — treat that LCP as unknown, not as the failure). Cross-check the real-user verdict in 01-baseline.md §C: CrUX may already pass even where lab fails. The pass bar is still lab ≥ 90.",
+        source="PSI Lighthouse · performance",
+        target="Performance ≥ 90, mobile + desktop (BASELINE Targets)",
+        measured=f"score range {rng} across runs (see §A)",
+        golden="all golden pages × device",
+        evidence=ev,
+        key="perf/lab-score",
     )
 
-    # ── every other failing perf audit, enumerated — NO allowlist ──
-    # each audit's items are merged across the mobile runs (where perf fails). when
-    # an audit carries no clean resource list, its Lighthouse displayValue stands in
-    # as evidence, so a finding is emitted either way and nothing is silently lost.
+
+def perf_audit_findings(psi):
+    """Every other failing perf audit, enumerated — NO allowlist. Each audit's items are merged
+    across the mobile runs (where perf fails). When an audit carries no clean resource list, its
+    Lighthouse displayValue stands in as evidence, so a finding is emitted either way and nothing
+    is silently lost."""
     agg = {}  # aid -> {runs:set, title, desc, merged:{label:(bytes,ms)}, disp:set}
-    for label, url in pages():
+    for label, _ in pages():
         lh = psi.get((label, "mobile"))
         if not lh:
             continue
@@ -855,6 +738,7 @@ def perf_findings(psi, crawl):
                 b, m = _item_bytes(it), _item_ms(it)
                 pb, pm = e["merged"].get(lbl, (0, 0))
                 e["merged"][lbl] = (max(pb, b), max(pm, m))
+    out = []
     for aid in sorted(
         agg, key=lambda a: (-len(agg[a]["merged"]), -len(agg[a]["runs"]), a)
     ):
@@ -876,32 +760,36 @@ def perf_findings(psi, crawl):
             ev = sorted(e["disp"]) or ["(see raw/*.psi.json)"]
         tot_b = sum(b for _, (b, _) in rows)
         tot_m = sum(m for _, (_, m) in rows)
-        disp = " · ".join(sorted(e["disp"]))
-        if rows and tot_b:
+        if tot_b:
             measured = f"{kb(tot_b)} across {len(rows)} resource(s)"
-        elif rows and tot_m:
+        elif tot_m:
             measured = f"{ms(tot_m)} across {len(rows)} resource(s)"
         else:
-            measured = disp or f"flagged on {len(e['runs'])} page(s)"
+            measured = " · ".join(sorted(e["disp"])) or f"flagged on {len(e['runs'])} page(s)"
         out.append(
-            F(
-                e["title"] or aid,
-                (e["desc"] or f"Lighthouse performance opportunity ({aid})."),
-                "",
-                f"PSI Lighthouse · performance · `{aid}` (mobile runs)",
-                "Performance ≥ 90 (BASELINE Targets)",
-                measured,
-                "golden pages, mobile",
-                "",
-                ev,
+            finding(
+                title=e["title"] or aid,
+                what=e["desc"] or f"Lighthouse performance opportunity ({aid}).",
+                why="",
+                source=f"PSI Lighthouse · performance · `{aid}` (mobile runs)",
+                target="Performance ≥ 90 (BASELINE Targets)",
+                measured=measured,
+                golden="golden pages, mobile",
+                evidence=ev,
                 key=f"perf/lighthouse/{aid}",
             )
         )
+    return out
 
-    # ── sitewide: slowest URLs by server response (the crawl's own timing) ──
-    slow = table_rows(crawl.get("tables", {}), "slowest-urls")
-    if slow:
-        rows = sorted(slow, key=lambda r: -float(r.get("requestTime") or 0))
+
+def slowest_url_findings(crawl):
+    """The slowest URLs by server response, sitewide (the crawl's own timing)."""
+    out = []
+    rows = sorted(
+        table_rows(crawl.get("tables", {}), "slowest-urls"),
+        key=lambda r: -float(r.get("requestTime") or 0),
+    )
+    if rows:
         ev = [
             f"{short_url(r.get('url'))} · {float(r.get('requestTime') or 0):.2f}s ({r.get('statusCode')})"
             for r in rows[:12]
@@ -909,16 +797,15 @@ def perf_findings(psi, crawl):
         if len(rows) > 12:
             ev.append(f"(+{len(rows) - 12} more — see raw/crawl.json)")
         out.append(
-            F(
-                "Slowest URLs (server response, sitewide)",
-                "The slowest pages to respond across the whole crawl — server response / TTFB-class timing.",
-                "SiteOne's per-URL request timing, a broad complement to the golden-path lab metrics. Slow server response delays everything downstream; a consistently slow template or collection is worth a look even when the golden path looks fine.",
-                "SiteOne crawl · slowest-urls",
-                "Fast server response, all pages (BASELINE Targets)",
-                f"slowest {float(rows[0].get('requestTime') or 0):.2f}s; top {len(rows)} listed",
-                "",
-                f"{len(rows)} slowest of crawl",
-                ev,
+            finding(
+                title="Slowest URLs (server response, sitewide)",
+                what="The slowest pages to respond across the whole crawl — server response / TTFB-class timing.",
+                why="SiteOne's per-URL request timing, a broad complement to the golden-path lab metrics. Slow server response delays everything downstream; a consistently slow template or collection is worth a look even when the golden path looks fine.",
+                source="SiteOne crawl · slowest-urls",
+                target="Fast server response, all pages (BASELINE Targets)",
+                measured=f"slowest {float(rows[0].get('requestTime') or 0):.2f}s; top {len(rows)} listed",
+                site=f"{len(rows)} slowest of crawl",
+                evidence=ev,
                 key="perf/slowest-urls",
             )
         )
@@ -946,16 +833,15 @@ def sec_findings(crawl):
             ev.append(f"{short}: not set{scale} — {trunc(r.get('recommendation', ''), 110)}")
     if ev:
         out.append(
-            F(
-                "Missing security response headers",
-                "Standard hardening headers absent from responses.",
-                "These reduce XSS, clickjacking, and referrer-leak exposure. On a hosted platform the host often sets some headers and limits what the app/template can add — CSP/HSTS especially may be platform-controlled. Confirm what's actually settable before treating each as fully fixable.",
-                "SiteOne crawl · security table",
-                "All present (BASELINE §F)",
-                f"{len(ev)} of {len(want)} missing",
-                "",
-                "all responses",
-                ev,
+            finding(
+                title="Missing security response headers",
+                what="Standard hardening headers absent from responses.",
+                why="These reduce XSS, clickjacking, and referrer-leak exposure. On a hosted platform the host often sets some headers and limits what the app/template can add — CSP/HSTS especially may be platform-controlled. Confirm what's actually settable before treating each as fully fixable.",
+                source="SiteOne crawl · security table",
+                target="All present (BASELINE §F)",
+                measured=f"{len(ev)} of {len(want)} missing",
+                site="all responses",
+                evidence=ev,
                 key="sec/headers",
             )
         )
@@ -963,16 +849,15 @@ def sec_findings(crawl):
     cors = recs.get("Access-Control-Allow-Origin")
     if cors and flagged(cors) > 0:
         out.append(
-            F(
-                "Access-Control-Allow-Origin: *",
-                "A response allows any origin to read it.",
-                "Usually fine for public CDN assets, a risk if it's on anything credentialed. Check which responses carry it.",
-                "SiteOne crawl · security table",
-                "No over-permissive CORS",
-                "flagged",
-                "",
-                "flagged responses",
-                [trunc(cors.get("recommendation", ""), 140)],
+            finding(
+                title="Access-Control-Allow-Origin: *",
+                what="A response allows any origin to read it.",
+                why="Usually fine for public CDN assets, a risk if it's on anything credentialed. Check which responses carry it.",
+                source="SiteOne crawl · security table",
+                target="No over-permissive CORS",
+                measured="flagged",
+                site="flagged responses",
+                evidence=[trunc(cors.get("recommendation", ""), 140)],
                 key="sec/cors-wildcard",
             )
         )
@@ -981,25 +866,22 @@ def sec_findings(crawl):
     if no_brotli:
         n = len(table_rows(tables, "seo"))
         out.append(
-            F(
-                "No Brotli compression",
-                "Responses aren't served with Brotli.",
-                "Brotli beats gzip on text (HTML/CSS/JS), trimming transfer bytes. On a hosted platform this is often platform-controlled — likely not app-fixable; record as a platform note unless proven otherwise.",
-                "SiteOne crawl · summary rollup",
-                "Brotli on (BASELINE §F)",
-                f"{no_brotli} of {n} pages",
-                "",
-                f"{no_brotli} / {n}",
-                [f"{no_brotli} page(s) served without Brotli"],
+            finding(
+                title="No Brotli compression",
+                what="Responses aren't served with Brotli.",
+                why="Brotli beats gzip on text (HTML/CSS/JS), trimming transfer bytes. On a hosted platform this is often platform-controlled — likely not app-fixable; record as a platform note unless proven otherwise.",
+                source="SiteOne crawl · summary rollup",
+                target="Brotli on (BASELINE §F)",
+                measured=f"{no_brotli} of {n} pages",
+                site=f"{no_brotli} / {n}",
+                evidence=[f"{no_brotli} page(s) served without Brotli"],
                 key="sec/brotli",
             )
         )
     return out
 
 
-def bp_findings(psi, crawl):
-    out = []
-    # PSI best-practices failures aggregated across runs
+def lighthouse_bp_findings(psi):
     agg = {}
     for (label, strat), lh in psi.items():
         cat = lh.get("categories", {}).get("best-practices", {})
@@ -1018,10 +900,12 @@ def bp_findings(psi, crawl):
                 e["pages"].add(f"{label} — {strat}")
                 for it in a.get("details", {}).get("items", []):
                     desc = (
-                        it.get("description") or it.get("reason") or _item_url(it) or ""
+                        it.get("description") or it.get("reason") or _item_url(it)
+                        or it.get("groupLabel") or it.get("group")
                     )
                     if desc:
                         e["items"][trunc(desc, 120)] = True
+    out = []
     for aid in sorted(agg, key=lambda a: (-len(agg[a]["pages"]), a)):
         e = agg[aid]
         what, why = BP_KNOW.get(
@@ -1031,78 +915,57 @@ def bp_findings(psi, crawl):
         if len(e["items"]) > 4:
             ev.append(f"(+{len(e['items']) - 4} more)")
         out.append(
-            F(
-                aid,
-                what,
-                why,
-                f"PSI Lighthouse · best-practices · `{aid}`",
-                "Best Practices ≥ 95 (BASELINE Targets)",
-                f"on {len(e['pages'])} run(s)",
-                ", ".join(sorted(e["pages"])),
-                "",
-                ev or ["(see raw/*.psi.json)"],
+            finding(
+                title=aid,
+                what=what,
+                why=why,
+                source=f"PSI Lighthouse · best-practices · `{aid}`",
+                target="Best Practices ≥ 95 (BASELINE Targets)",
+                measured=f"on {len(e['pages'])} run(s)",
+                golden=", ".join(sorted(e["pages"])),
+                evidence=ev or ["(see raw/*.psi.json)"],
                 key=f"bp/lighthouse/{aid}",
             )
         )
-    # crawl structural. enumerate every flagged row of the best-practices table,
-    # so a new SiteOne check can't fall through a hardcoded needle list. curated
-    # context where we have it. the analysis name itself otherwise.
-    BP_CRAWL_WHY = {
-        "Invalid inline SVGs": "Malformed inline SVG markup — can render wrong or bloat the DOM. Usually a template partial or a third-party-injected icon.",
-        "Duplicate inline SVGs": "The same SVG inlined many times instead of defined once and referenced (<use>). Minor HTML bloat; common where an icon set is inlined per use — low priority.",
-        "Non-clickable phone numbers": "A phone number shown as text with no tel: link. On mobile it can't be tapped to call.",
-        "Large inline SVGs": "Oversized inline SVGs bloat the HTML payload — consider an external asset or <use> reference.",
-        "DOM depth": "Deeply nested DOM raises style/layout cost and memory. Usually a section/snippet nesting issue.",
-    }
-    # SiteOne's best-practices table folds in checks other domains already own.
-    # skip them here so a problem is reported once, in its home section.
-    BP_CRAWL_SKIP = {
-        "Heading structure",
-        "Title uniqueness",
-        "Description uniqueness",
-        "Brotli support",
-    }
+    return out
+
+
+def crawl_bp_findings(crawl):
+    """Every flagged row of SiteOne's best-practices table, so a new SiteOne check can't fall
+    through a hardcoded needle list. Curated context where we have it."""
     tables = crawl.get("tables", {})
     n = len(table_rows(tables, "seo"))
-    bp_rows = [
+    flagged_rows = [
         r
         for r in table_rows(tables, "best-practices")
-        if (r.get("analysisName") not in BP_CRAWL_SKIP)
-        and flagged(r) > 0
+        if r.get("analysisName") not in BP_CRAWL_SKIP and flagged(r) > 0
     ]
-    bp_rows.sort(key=lambda r: -flagged(r))
-    for r in bp_rows:
+    out = []
+    for r in sorted(flagged_rows, key=lambda r: -flagged(r)):
         name = r.get("analysisName") or "best-practice issue"
-        crit, warn = int(r.get("critical") or 0), int(r.get("warning") or 0)
-        why = BP_CRAWL_WHY.get(
-            name,
-            "Structural/best-practice issue SiteOne flagged across the site.",
-        )
-        drows = detail_rows(crawl, analysis=name.lower().replace(" ", "-"))
+        analysis = name.lower().replace(" ", "-")
+        drows = detail_rows(crawl, analysis=analysis)
         if drows:
             # the report detail is the truth for severity AND evidence — the JSON
             # count table can disagree, so report both from the same source.
-            dcrit = sum(1 for d in drows if d["severity"] == "critical")
-            occ = sum(d["occurs"] for d in drows)
-            measured = f"{occ} element(s) across {len(drows)} pattern(s)"
-            if dcrit:
-                measured += f" · {dcrit} critical"
+            measured = detail_measured(drows)
             ev = detail_evidence(drows)
         else:
-            measured = f"{crit} critical, {warn} warning"
-            ev = [f"{crit} critical, {warn} warning — see raw/crawl-report.html"]
+            measured = count_text(r)
+            ev = [f"{measured} — see raw/crawl-report.html"]
         out.append(
-            F(
-                name,
-                f"{name} — flagged sitewide by the crawl.",
-                why,
-                "SiteOne crawl · best-practices detail",
-                "0 issues (BASELINE §F)",
-                measured,
-                "",
-                f"of {n} pages",
-                ev,
-                key=f"bp/siteone/{name.lower().replace(' ', '-')}",
+            finding(
+                title=name,
+                what=f"{name} — flagged sitewide by the crawl.",
+                why=BP_CRAWL_WHY.get(
+                    name, "Structural/best-practice issue SiteOne flagged across the site."
+                ),
+                source="SiteOne crawl · best-practices detail",
+                target="0 issues (BASELINE §F)",
+                measured=measured,
+                site=f"of {n} pages",
+                evidence=ev,
+                key=f"bp/siteone/{analysis}",
             )
         )
     return out
@@ -1139,13 +1002,11 @@ DOMAINS = [
 
 def render(sections, name):
     """Hazel's 02-evaluation.md, unchanged."""
-    site = urllib.parse.urlparse(DEFAULT_URLS[0][1])
-    stamp = config.stamp()
     total = sum(len(v) for v in sections.values())
     L = [
         f"# Findings — {name}",
         "",
-        f"Site: {site.scheme}://{site.netloc}/ · Generated {stamp} by `hobbes/tools/evaluation.py` from `raw/`.",
+        f"Site: {config.site_root()} · Generated {config.stamp()} by `hobbes/tools/evaluation.py` from `raw/`.",
         "",
         f"The problem catalog — dense, deterministic, agent-facing. {total} findings. "
         "Every failing check is enumerated straight from `raw/` — no shortlist, no mission "
@@ -1154,27 +1015,26 @@ def render(sections, name):
         "Numbers and scorecard in `01-baseline.md`; the fix, effort, and impact are the **plan's** job, not this file's. "
         "See `hobbes/templates/02-evaluation-template.md`.",
     ]
-    for key, name in DOMAINS:
-        items = sections[key]
-        L += ["", f"## {key} — {name}"]
+    for domain, heading in DOMAINS:
+        items = sections[domain]
+        L += ["", f"## {domain} — {heading}"]
         if not items:
             L += ["", "— all checks pass."]
             continue
         for i, f in enumerate(items, 1):
-            L += [""]
-            L += render_finding(f"{key}-{i}", f)
+            L += ["", *render_finding(f"{domain}-{i}", f)]
     return "\n".join(L) + "\n"
 
 
 def catalog(raw):
     """Every finding in raw/, by domain, in Hazel's order. The caller checks for crawl.json."""
-    psi, crawl = load_psi(raw), load_crawl(raw)
+    psi, crawl = load_psi(raw), json.loads((raw / "crawl.json").read_text())
     return {
-        "A11Y": a11y_findings(psi, crawl) + axe_findings(load_axe(raw), psi),
+        "A11Y": lighthouse_a11y_findings(psi) + crawl_a11y_findings(crawl) + axe_findings(load_axe(raw), psi),
         "SEO": seo_findings(load_seo(raw), crawl),
-        "PERF": perf_findings(psi, crawl),
+        "PERF": [lab_score_finding(psi)] + perf_audit_findings(psi) + slowest_url_findings(crawl),
         "SEC": sec_findings(crawl),
-        "BP": bp_findings(psi, crawl),
+        "BP": lighthouse_bp_findings(psi) + crawl_bp_findings(crawl),
     }
 
 
@@ -1192,30 +1052,19 @@ def as_json(sections):
 
 
 def main():
-    args = sys.argv[1:]
-    rd = (
-        Path(args[args.index("--run-dir") + 1])
-        if "--run-dir" in args
-        else latest_run_dir()
-    )
-    out = (
-        Path(args[args.index("--out") + 1])
-        if "--out" in args
-        else rd / "02-evaluation.md"
-    )
-    raw = rd / "raw"
-    if not raw.is_dir():
-        sys.exit(f"✗ no raw/ in {rd}")
-
-    if load_crawl(raw) is None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--run-dir", type=Path, required=True)
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args()
+    raw = args.run_dir / "raw"
+    if not (raw / "crawl.json").exists():
         sys.exit(f"✗ no crawl.json in {raw}")
-
+    out = args.out or args.run_dir / "02-evaluation.md"
     sections = catalog(raw)
-    report = render(sections, rd.name)
+    report = render(sections, args.run_dir.name)
     out.write_text(report)
     print(report)
-    total = sum(len(v) for v in sections.values())
-    print(f"→ {total} findings written to {out}", file=sys.stderr)
+    print(f"→ {sum(len(v) for v in sections.values())} findings written to {out}", file=sys.stderr)
 
 
 if __name__ == "__main__":

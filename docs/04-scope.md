@@ -30,14 +30,16 @@ Delivers: anyone signs up, enters a URL, watches the scan run live, and gets a s
   - Depends on: Site foundation
   - Size: M
   - First release: yes
-- [ ] **First scan with live progress**: a Workflow runs the full measurement (two containers, one per device), streams each run as it lands, shows timing-free findings after the first run, and shows the score once all 5 runs finish. Beyond capacity, scans queue with a visible position.
+- [x] **First scan with live progress**: a Workflow runs the full measurement (two containers, one per device), streams each run as it lands, shows timing-free findings after the first run, and shows the score once all 5 runs finish. Beyond capacity, scans queue with a visible position.
   - *From `08-measurement-container-plan.md` (decided 2026-12-04): this feature also adds the measurement container's Worker binding (`Container` class, `containers` entry in `wrangler.jsonc`, `sleepAfter`, `instance_type`) and the Workflow call. The Measurement container ships the image and its contract only, because adding the binding with nothing using it could break the existing tests.*
   - *From `14-sign-up-and-add-site-plan.md`: `addSite` already starts the run, so this feature only has to make `measure` work. It writes `sites.latest_score_json` in the `LatestScore` shape (`src/sites.ts`) before the run is marked complete, each number being the average of that category's medians across pages and devices. It does steps 2 and 3 of Private addresses in that plan. Removing a site must also delete its R2 files and stop a running scan. The app can't go public until this ships.*
+  - *From `16-first-scan-with-live-progress-plan.md`: the container uses `ctx.container` with the `durable_object` scheduling policy (`src/measurer.ts`) instead of the `Container` class, `sleepAfter`, and `instance_type`, which Cloudflare has deprecated. The app can go public once Your steps in that plan are done.*
   - Depends on: Site foundation, Measurement container, Findings catalog
   - Size: M
   - First release: yes
 - [ ] **Scorecard and Findings screens**: Site overview (scorecard, ranges, engine and version, next recommended fix) and Findings (grouped by system, with automated checks passed beside the criteria that need manual review).
   - *From `14-sign-up-and-add-site-plan.md`: links each row on the Sites screen to its site, and builds pages with `html` and `page` (`src/html.ts`).*
+  - *From `16-first-scan-with-live-progress-plan.md`: `/sites/<id>` exists, with links to it from the Sites screen. It shows findings as a count per system, and this feature replaces those counts with readable findings.*
   - Depends on: First scan with live progress, Banned-word check
   - Size: M
   - First release: yes
@@ -70,6 +72,7 @@ Delivers: the owner installs the GitHub App, proves control of the site, and get
   - Size: M
   - First release: yes
 - [ ] **Golden paths**: one entity shared by measurement and UX Swarm: a named journey with a goal and ordered steps, each with a URL and intent. Pre-filled from the sitemap and nav; every step's URL is measured each run.
+  - *From `16-first-scan-with-live-progress-plan.md`: more measured pages could push `/findings` past its 64 MiB limit, so this feature has to check that.*
   - Depends on: First scan with live progress
   - Size: M
   - First release: yes
@@ -167,6 +170,7 @@ Delivers: owners who ask get the `<Hobbes />` script, whose runtime errors feed 
   - Size: L
   - First release: yes
 - [ ] **Logged-in flows** (§3.5): a dedicated test account with its session saved, encrypted per site; Shopify's emailed login code read by a per-site inbox; request routing blocks checkout, payment, deletion, and messages to real people. Both login routes need a spike before this is committed.
+  - *From `16-first-scan-with-live-progress-plan.md`: this feature also lets an owner enter a store password or a test account, stored encrypted, and handles MFA. Today's containers hold no secrets, so it has to revisit Private addresses in that plan first.*
   - Depends on: UX Swarm golden-path beta
   - Size: M
   - First release: yes

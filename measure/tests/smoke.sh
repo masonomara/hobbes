@@ -30,7 +30,8 @@ python3 "$HERE/fixture_site.py" "$SITE_PORT" &
 SITE_PID=$!
 
 step "2. health"
-docker run -d --platform linux/amd64 --name "$NAME" -p 8080:8080 \
+# HOBBES_ALLOW_PRIVATE: the fixture site runs on this machine, so its address is private.
+docker run -d --platform linux/amd64 --name "$NAME" -p 8080:8080 -e HOBBES_ALLOW_PRIVATE=1 \
   --add-host hobbes-fixture.test:host-gateway hobbes-measure >/dev/null
 for _ in $(seq 1 30); do curl -sf localhost:8080/health >/dev/null && break || sleep 1; done
 [ "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/health)" = 200 ]
@@ -63,6 +64,8 @@ if kind in ("mobile", "desktop"):
     runs = [n for n in names if "-r" in n and n.endswith(".psi.json")]
     assert len(runs) == 10, runs                     # 2 pages x 5 runs
     assert names[:10] == runs, names                 # each run streamed as it landed, before the rest
+    assert [i for i, e in enumerate(events) if "early" in e] == [1], "early isn't once, right after the first file"
+    assert events[1]["early"], "no early findings"
     assert sum(n.endswith(".axe.json") for n in names) == 2, names
     for e in files:                                  # axe saw Lighthouse's emulation for this device
         if e["file"].endswith(".axe.json"):
@@ -78,6 +81,10 @@ else:
     assert "crawl.json" in names and "crawl-report.html" in names, names
 PY
 }
+
+step "2b. /resolve answers with the final URL"
+post resolve "{\"pages\":[{\"url\":\"http://$HOST/\"}]}" resolve
+[ "$(cat "$T/resolve.ndjson")" = "{\"url\": \"http://$HOST/\"}" ] || { cat "$T/resolve.ndjson"; exit 1; }
 
 # Chrome processes in the container: `live_chrome` counts running ones, `zombie_chrome` exited
 # ones nobody reaped.
@@ -163,6 +170,10 @@ if docker exec "$NAME" node lab.mjs axe http://unresolvable.invalid/ mobile >/de
   echo "the axe pass exited 0 for an unresolvable host"; exit 1
 fi
 
+step "7b. a page at a private address is reported"
+docker exec "$NAME" env -u HOBBES_ALLOW_PRIVATE node lab.mjs axe "http://$HOST/" mobile > "$T/private.json"
+python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1]))["_page"]["private"]; assert p == sys.argv[2], p' \
+  "$T/private.json" "http://$HOST/"
 
 step "8. a timed-out run leaves no Chrome running"
 docker exec "$NAME" sh -c "printf '[[golden_path]]\nurl = \"http://$HOST/\"\n' > /tmp/smoke.toml"

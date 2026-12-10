@@ -1,7 +1,20 @@
 import { Agent, type Connection, type ConnectionContext } from "agents";
+import { JOBS, measurer, runPrefix } from "./measurer";
+import type { LatestScore } from "./sites";
 
 type RunStatus = "queued" | "running" | "complete" | "failed";
-type Run = { id: string; status: RunStatus; startedAt: string; finishedAt: string | null; error: string | null };
+export type Run = {
+  id: string;
+  status: RunStatus;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+  // Lighthouse runs landed per device, and 1 once the crawl is done.
+  landed: { mobile: number; desktop: number; site: number };
+  score: LatestScore | null;
+  // What the first Lighthouse run already shows. The finished catalog replaces it.
+  early: { key: string; system: string }[];
+};
 type SiteState = { run: Run | null };
 
 type Domain = "A11Y" | "SEO" | "PERF" | "SEC" | "BP";
@@ -93,10 +106,20 @@ export class SiteAgent extends Agent<Env, SiteState> {
     }
   }
 
-  // Closes every socket, stops a running scan, and deletes everything this agent stores.
+  // Closes every socket, stops a running scan, and deletes the site's files and this agent's storage.
   async remove() {
     for (const connection of this.getConnections()) connection.close(4004, "Site removed");
-    if (this.state.run) await this.stopWorkflow(this.state.run.id);
+    if (this.state.run) {
+      const { id } = this.state.run;
+      await this.stopWorkflow(id);
+      // Its containers outlive the Workflow, and would write files after they're deleted below.
+      await Promise.all(JOBS.map((job) => measurer(this.env, id, job).stop()));
+    }
+    for (;;) {
+      const { objects } = await this.env.FILES.list({ prefix: `sites/${this.name}/` });
+      if (!objects.length) break;
+      await this.env.FILES.delete(objects.map((o) => o.key));
+    }
     await this.destroy();
   }
 
@@ -144,15 +167,22 @@ export class SiteAgent extends Agent<Env, SiteState> {
     const id = crypto.randomUUID();
     const startedAt = new Date(now).toISOString();
     this.sql`INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at)
-             VALUES (${id}, ${trigger}, 'queued', ${`sites/${this.name}/runs/${id}/raw/`}, ${startedAt})`;
-    this.setState({ run: { id, status: "queued", startedAt, finishedAt: null, error: null } });
+             VALUES (${id}, ${trigger}, 'queued', ${`${runPrefix(this.name, id)}raw/`}, ${startedAt})`;
+    this.setState({
+      run: {
+        id, status: "queued", startedAt, finishedAt: null, error: null,
+        landed: { mobile: 0, desktop: 0, site: 0 }, score: null, early: [],
+      },
+    });
     try {
-      await this.runWorkflow("ANALYSIS_WORKFLOW", { runId: id }, { id });
+      // latest_run_at stays empty until this run ends, so the Sites screen doesn't show the last one's failure.
+      await this.env.DB.prepare("UPDATE sites SET scan_queued_at = ?, latest_run_at = NULL WHERE id = ?").bind(startedAt, this.name).run();
+      await this.runWorkflow("ANALYSIS_WORKFLOW", { runId: id, siteId: this.name }, { id });
     } catch (error) {
       // No Workflow exists to finish this run, so fail it here or it would block the site.
       // The raw error may carry internal detail, so members get a fixed message and the log gets the rest.
       console.error(`Analysis run ${id} couldn't start:`, error);
-      await this.markRun(id, "failed", "The analysis couldn't start");
+      await this.markRun(id, "failed", "The scan couldn't start.");
       throw error;
     }
     return { runId: id, started: true };
@@ -160,8 +190,8 @@ export class SiteAgent extends Agent<Env, SiteState> {
 
   // Called only by AnalysisWorkflow from inside a durable step, so it must be safe to repeat.
   async markRun(runId: string, status: Exclude<RunStatus, "queued">, error: string | null = null) {
-    const row = this.sql<Run>`
-      SELECT id, status, started_at AS startedAt, finished_at AS finishedAt, error FROM analysis_runs WHERE id = ${runId}`[0];
+    const row = this.sql<{ status: RunStatus; finishedAt: string | null; error: string | null }>`
+      SELECT status, finished_at AS finishedAt, error FROM analysis_runs WHERE id = ${runId}`[0];
     if (!row) throw new Error(`Unknown run ${runId}`);
     let current = row;
     if (row.status !== status) {
@@ -171,25 +201,51 @@ export class SiteAgent extends Agent<Env, SiteState> {
       const finishedAt = status === "running" ? null : new Date().toISOString();
       // The summary lands before "complete" does, so a run is never complete without it. If this
       // write fails, the run stays running and the Workflow's fail step can still mark it failed.
-      if (status === "complete") await this.recordLatestRun(finishedAt!);
+      if (status === "complete") await this.recordLatestRun(finishedAt!, this.state.run!.score);
       this.sql`UPDATE analysis_runs SET status = ${status}, error = ${error}, finished_at = ${finishedAt} WHERE id = ${runId}`;
-      current = { ...row, status, error, finishedAt };
+      current = { status, error, finishedAt };
     }
     // A retried step for an older run must not overwrite the live run's state or the D1 summary.
     if (this.state.run?.id !== runId) return;
-    this.setState({ run: current });
+    this.updateRun(runId, () => current);
     // Repeated on a step retry, so a failed D1 write is retried until it lands.
+    if (status === "running") await this.env.DB.prepare("UPDATE sites SET scan_queued_at = NULL WHERE id = ?").bind(this.name).run();
     if (status === "failed") await this.recordLatestRun(current.finishedAt!);
+  }
+
+  // The three below come from a running job or step, which may repeat, so each writes a whole value.
+  landed(runId: string, job: keyof Run["landed"], count: number) {
+    this.updateRun(runId, (run) => ({ landed: { ...run.landed, [job]: count } }));
+  }
+
+  foundEarly(runId: string, found: Run["early"]) {
+    this.updateRun(runId, (run) => ({ early: [...new Map([...run.early, ...found].map((f) => [f.key, f])).values()] }));
+  }
+
+  recordScore(runId: string, score: LatestScore) {
+    this.updateRun(runId, () => ({ score }));
+  }
+
+  private updateRun(runId: string, change: (run: Run) => Partial<Run>) {
+    const { run } = this.state;
+    if (run?.id !== runId) return;
+    this.setState({ run: { ...run, ...change(run) } });
+  }
+
+  /** Open findings per system, from the last complete scan. */
+  systems(): { system: string; count: number }[] {
+    return this.sql<{ system: string; count: number }>`
+      SELECT system, count(*) AS count FROM findings WHERE status = 'open' GROUP BY system ORDER BY count DESC, system`;
   }
 
   // Called only from a durable Workflow step, with a complete run's catalog. A repeat writes the
   // same values again, so it's safe to repeat without a guard.
   async recordFindings(runId: string, catalog: Catalog) {
-    const run = this.sql<{ status: RunStatus; raw_prefix: string }>`
-      SELECT status, raw_prefix FROM analysis_runs WHERE id = ${runId}`[0];
+    const run = this.sql<{ status: RunStatus }>`
+      SELECT status FROM analysis_runs WHERE id = ${runId}`[0];
     if (!run) throw new Error(`Unknown run ${runId}`);
     if (run.status !== "running") throw new Error(`Run ${runId} is ${run.status}`);
-    const dir = run.raw_prefix.slice(0, -"raw/".length);
+    const dir = runPrefix(this.name, runId);
     await this.env.FILES.put(`${dir}findings.json`, JSON.stringify({ systems: catalog.systems, findings: catalog.findings }));
     await this.env.FILES.put(`${dir}02-evaluation.md`, catalog.markdown);
     const sql = this.ctx.storage.sql;
@@ -212,7 +268,13 @@ export class SiteAgent extends Agent<Env, SiteState> {
     });
   }
 
-  private async recordLatestRun(finishedAt: string) {
-    await this.env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(finishedAt, this.name).run();
+  // A failed run leaves the last score in place.
+  private async recordLatestRun(finishedAt: string, score: LatestScore | null = null) {
+    await this.env.DB.prepare(
+      `UPDATE sites SET latest_run_at = ?, latest_score_json = coalesce(?, latest_score_json), scan_queued_at = NULL
+        WHERE id = ?`,
+    )
+      .bind(finishedAt, score && JSON.stringify(score), this.name)
+      .run();
   }
 }

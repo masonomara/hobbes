@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """
-crawl.py — whole-site SiteOne crawl into raw/crawl.json. The counts and the
-per-URL detail feed the findings catalog (evaluation.py).
-
-Covers what the golden-path tools can't: every URL on the site.
+crawl.py — whole-site SiteOne crawl into raw/crawl.json, covering what the golden-path
+tools can't: every URL on the site. The counts and the per-URL detail feed the findings
+catalog (evaluation.py).
 
 DRIVEN BY THE SITEMAP, for a reproducible page set. Earlier cycles seeded a
 link-discovery crawl from the homepage with a hard URL cap. The sample wandered
@@ -25,12 +24,12 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
 import config
-from psi import DEFAULT_URLS  # single source of truth for the site
 
 BIN = "siteone-crawler"
 UA = "hobbes-baseline/1.0 (+SiteOne sitemap crawl)"
@@ -50,20 +49,24 @@ LIMITS = ["--max-reqs-per-sec=1", "--workers=1", "--timeout=15",
 # high-volume type (named by [cycle].sample_path, e.g. "/products/"). That type is
 # template-driven, so a slice reveals the same template-level issues (missing
 # description, heading order, missing alt) as the whole would, without hammering
-# the host past its throttle. With no sample_path set, every page is crawled.
+# the host past its throttle. With no sample_path set, every page is in it.
+# Either way it stops at MAX_PAGES.
 # full=True overrides this and crawls the entire sitemap (slow, for an occasional
 # complete audit). The sample is deterministic, so the page set — and the counts —
 # are identical every cycle.
 SAMPLE_SIZE = 100   # how many of the high-volume page type to keep when subsampling
+MAX_PAGES = 200     # at 1 request a second, a site with thousands of other pages would take hours
 
 
 def select_pages(pages, full):
     """Choose the crawl set from the full sitemap. Returns (chosen, note).
-    Subsamples the one high-volume page type named by [cycle].sample_path. With no
-    sample_path set (or full=True), takes every page."""
+    Subsamples the one high-volume page type named by [cycle].sample_path. Keeps
+    at most MAX_PAGES. full=True takes every page."""
     pat = config.sample_path()
-    if full or not pat:
-        return pages, "full sitemap" if full else "all pages (no sample_path set)"
+    if full:
+        return pages, "full sitemap"
+    if not pat:
+        return _cap(pages, "all pages (no sample_path set)")
     bucket = [p for p in pages if pat in p]
     other = [p for p in pages if pat not in p]
     if len(bucket) > SAMPLE_SIZE:
@@ -73,12 +76,15 @@ def select_pages(pages, full):
         sample = bucket
     chosen = sorted(set(other) | set(sample))
     note = f"all {len(other)} other + {len(sample)}/{len(bucket)} '{pat}' sampled"
-    return chosen, note
+    return _cap(chosen, note)
 
 
-def site_root():
-    p = urllib.parse.urlparse(DEFAULT_URLS[0][1])
-    return f"{p.scheme}://{p.netloc}/"
+def _cap(pages, note):
+    """MAX_PAGES pages, evenly spread, so the same sitemap always gives the same set."""
+    if len(pages) <= MAX_PAGES:
+        return pages, note
+    chosen = [pages[i * len(pages) // MAX_PAGES] for i in range(MAX_PAGES)]
+    return chosen, f"{note}, then {len(chosen)}/{len(pages)} kept"
 
 
 class Refused(Exception):
@@ -185,26 +191,28 @@ def pin_regexes(pages):
     return ["^(" + "|".join(c) + ")/?$" for c in chunks]
 
 
-def run_crawl(fresh, cache, full=False):
-    if not fresh and cache.exists():
-        print(f"  ⤿ cached crawl ({cache.name})", file=sys.stderr, flush=True)
-        return json.loads(cache.read_text())
+def capture(raw, full=False):
+    """Crawl the whole site into raw/crawl.json."""
     if not shutil.which(BIN):
         sys.exit(f"✗ {BIN} not found — install: brew install janreges/tap/siteone-crawler")
-    root = site_root()
+    root = config.site_root()
     # The hostname alone: with a port, SiteOne crawls the pages but its security analyzer skips them.
     host = urllib.parse.urlparse(root).hostname
 
     print(f"… expanding sitemap for {root}", file=sys.stderr, flush=True)
     try:
         sitemap, notes = expand_sitemap(root)
+    except urllib.error.HTTPError as e:
+        if e.code not in (404, 410):
+            sys.exit(f"✗ could not read sitemap ({e}).")
+        sitemap, notes = [], ["no sitemap"]
     except Exception as e:
         sys.exit(f"✗ could not read sitemap ({e}). The crawl is sitemap-driven; "
                  f"confirm {root}sitemap.xml is reachable.")
     for n in notes:
         print(f"  ⚠ {n}", file=sys.stderr, flush=True)
-    if not sitemap:
-        sys.exit("✗ sitemap expanded to 0 pages — nothing to crawl.")
+    if not sitemap:   # plenty of sites have none. The measured pages are still worth checking
+        sitemap = sorted({url for _, url in config.golden_path()})
     pages, sample_note = select_pages(sitemap, full)
     print(f"  ✓ {len(sitemap)} pages in sitemap → crawling {len(pages)} ({sample_note})",
           file=sys.stderr, flush=True)
@@ -212,12 +220,12 @@ def run_crawl(fresh, cache, full=False):
     httpd, seed = serve_flat_sitemap(pages)
     print(f"… crawling {len(pages)} pages (1 req/s, 1 worker, images off) — be patient",
           file=sys.stderr, flush=True)
-    # Two durable outputs in raw/: the JSON and the HTML report. The JSON drops all per-analysis detail, so we ALSO
-    # emit the HTML report — the only place SiteOne writes the offending element,
-    # its occurrence count, and the affected URLs — and parse it into _detail below.
-    # The default tmp/ text dump stays off. Seed from the localhost flat sitemap.
-    # Pin pages to the chosen set. Allow crawling/asset-loading on the real domain.
-    report = cache.parent / "crawl-report.html"
+    # Two durable outputs in raw/: the JSON and the HTML report, whose detail is parsed into
+    # _detail below (see parse_html_report). The default tmp/ text dump stays off. Seed from the
+    # localhost flat sitemap. Pin pages to the chosen set. Allow crawling/asset-loading on the
+    # real domain.
+    out = raw / "crawl.json"
+    report = raw / "crawl-report.html"
     # The pinning regexes go in a config file, not argv: every sitemap page can be thousands
     # of URLs. It's kept out of raw/, which is the job's output.
     pins = tempfile.NamedTemporaryFile("w", suffix=".conf", delete=False)
@@ -227,7 +235,7 @@ def run_crawl(fresh, cache, full=False):
            f"--allowed-domain-for-crawling={host}",
            "--allowed-domain-for-external-files=*",
            f"--max-visited-urls={len(pages) * 2 + 1000}",
-           "--output=json", f"--output-json-file={cache}",
+           "--output=json", f"--output-json-file={out}",
            f"--output-html-report={report}",
            "--output-text-file=",
            "--hide-progress-bar", "--no-color"] + LIMITS
@@ -236,9 +244,9 @@ def run_crawl(fresh, cache, full=False):
     finally:
         httpd.shutdown()
         Path(pins.name).unlink()
-    if r.returncode != 0 or not cache.exists():
+    if r.returncode != 0 or not out.exists():
         sys.exit(f"✗ crawl failed (exit {r.returncode}).")
-    data = json.loads(cache.read_text())
+    data = json.loads(out.read_text())
     try:                                     # parse the report detail into the JSON
         data["_detail"] = parse_html_report(report.read_text(errors="replace"))
     except Exception as e:                   # detail is a bonus — never sink the crawl
@@ -248,18 +256,17 @@ def run_crawl(fresh, cache, full=False):
     data["_sampledPages"] = len(pages)
     data["_sampleNote"] = sample_note
     data["_full"] = full
-    cache.write_text(json.dumps(data))
-    print(f"  ✓ crawl complete · {cache.name}", file=sys.stderr, flush=True)
-    return data
-
-
-def capture(raw, fresh, full):
-    """Crawl the whole site into raw/crawl.json (or reuse the cache)."""
-    return run_crawl(fresh, raw / "crawl.json", full)
+    out.write_text(json.dumps(data))
+    print(f"  ✓ crawl complete · {out.name}", file=sys.stderr, flush=True)
 
 
 def table_rows(tables, name):
     return (tables.get(name) or {}).get("rows") or []
+
+
+def flagged(r):
+    """A SiteOne count-table row's critical + warning total."""
+    return int(r.get("critical") or 0) + int(r.get("warning") or 0)
 
 
 # ── HTML-report detail ────────────────────────────────────────────────────────
@@ -295,6 +302,10 @@ def parse_html_report(report_html):
     are left to the JSON. A table is attributed to the nearest preceding domain
     summary table. Best-effort — a parse failure returns whatever was read."""
     out = {}
+    # (start, domain) of each domain summary table
+    summaries = [(sm.start(), d) for d in _DETAIL_DOMAINS
+                 for sm in re.finditer(r"<table id='[^']*'[^>]*class='[^']*\b" + re.escape(d) + r"\b[^']*'",
+                                       report_html)]
     for tm in re.finditer(r"<table id='[^']*'[^>]*class='([^']*)'[^>]*>(.*?)</table>",
                           report_html, re.S):
         classes, body = tm.group(1), tm.group(2)
@@ -304,13 +315,7 @@ def parse_html_report(report_html):
         ths = [_cell_text(t).lower() for t in re.findall(r"<th[^>]*>(.*?)</th>", body, re.S)]
         if "severity" not in ths or not any("affected url" in t for t in ths):
             continue
-        pre = report_html[: tm.start()]
-        at, dom = -1, "other"
-        for d in _DETAIL_DOMAINS:
-            for sm in re.finditer(r"<table id='[^']*'[^>]*class='[^']*\b" + re.escape(d)
-                                  + r"\b[^']*'", pre):
-                if sm.start() > at:
-                    at, dom = sm.start(), d
+        _, dom = max((s for s in summaries if s[0] < tm.start()), key=lambda s: s[0], default=(0, "other"))
         for r in re.findall(r"<tr[^>]*>(.*?)</tr>", body, re.S):
             tds = re.findall(r"<td[^>]*>.*?</td>", r, re.S)
             if len(tds) < 4:
@@ -331,16 +336,9 @@ def parse_html_report(report_html):
 def detail_rows(data, *, analysis=None, domain=None):
     """Parsed HTML-report detail rows, filtered by analysis class (e.g.
     'missing-aria-labels') or domain ('accessibility'). Empty if the report
-    wasn't parsed (an old cache) — callers fall back to the count tables."""
-    rows = []
-    for dom, drows in (data.get("_detail") or {}).items():
-        if domain and dom != domain:
-            continue
-        for r in drows:
-            if analysis and r.get("analysis") != analysis:
-                continue
-            rows.append(r)
-    return rows
+    couldn't be parsed — callers fall back to the count tables."""
+    return [r for dom, rows in (data.get("_detail") or {}).items() if domain in (None, dom)
+            for r in rows if analysis in (None, r.get("analysis"))]
 
 
 def rollup_texts(data):
@@ -371,5 +369,5 @@ def header_set(tables, name):
     warning responses for it. If it's absent from the table, nothing flagged it."""
     for r in table_rows(tables, "security"):
         if (r.get("header") or "").lower() == name.lower():
-            return int(r.get("critical") or 0) == 0 and int(r.get("warning") or 0) == 0
+            return flagged(r) == 0
     return True

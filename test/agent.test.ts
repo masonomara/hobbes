@@ -3,8 +3,11 @@ import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import { hashToken } from "../src/auth";
+import { JOBS, Measurer, runPrefix } from "../src/measurer";
 import { MIGRATIONS, type SiteAgent } from "../src/site-agent";
-import { addMember, connect, get, mockMeasure, openSocket, ownerOfNewSite, seedSite, seedUser, startRun } from "./helpers";
+import {
+  addMember, connect, get, insertRun, liveRun, mockMeasure, openSocket, ownerOfNewSite, seedSite, seedUser, startRun,
+} from "./helpers";
 
 describe("agent routing", () => {
   it("returns 404 for any other agent path", async () => {
@@ -94,12 +97,7 @@ describe("analysis start", () => {
   it("returns 409 with the active run's ID while a run is queued or running", async () => {
     const { siteId, cookie } = await ownerOfNewSite();
     const stub = await getAgentByName(env.SITE_AGENT, siteId);
-    // Seed the active run directly, so no Workflow can finish it mid-test.
-    await runInDurableObject(stub, (_agent: SiteAgent, state) => {
-      state.storage.sql.exec(
-        "INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at) VALUES ('active', 'manual', 'running', 'p/', 't')",
-      );
-    });
+    await runInDurableObject(stub, (_agent: SiteAgent, ctx) => insertRun(ctx, { id: "active", status: "running" }));
     const res = await startRun(siteId, cookie);
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ runId: "active" });
@@ -114,12 +112,7 @@ describe("daily analysis cap", () => {
     await runInDurableObject(stub, (_agent: SiteAgent, ctx) => {
       for (let i = 0; i < 20; i++) {
         const startedAt = new Date(oldest + i * 60_000).toISOString();
-        ctx.storage.sql.exec(
-          "INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at, finished_at) VALUES (?, 'manual', 'complete', 'p/', ?, ?)",
-          `run-${i}`,
-          startedAt,
-          startedAt,
-        );
+        insertRun(ctx, { id: `run-${i}`, status: "complete", startedAt, finishedAt: startedAt });
       }
     });
     const res = await startRun(siteId, cookie);
@@ -154,7 +147,7 @@ describe("workflow start failure", () => {
       return { thrown, failedRun };
     });
     expect(outcome.thrown).toBe("Workflows unavailable");
-    expect(outcome.failedRun).toMatchObject({ status: "failed", error: "The analysis couldn't start" });
+    expect(outcome.failedRun).toMatchObject({ status: "failed", error: "The scan couldn't start." });
     const next = await runInDurableObject(stub, (agent: SiteAgent) => agent.startAnalysis("manual"));
     expect(next).toMatchObject({ started: true });
   });
@@ -166,12 +159,9 @@ describe("markRun", () => {
     await env.DB.prepare("UPDATE sites SET latest_run_at = 'newer' WHERE id = ?").bind(siteId).run();
     const stub = await getAgentByName(env.SITE_AGENT, siteId);
     const state = await runInDurableObject(stub, async (agent: SiteAgent, ctx) => {
-      ctx.storage.sql.exec(
-        `INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at, finished_at, error)
-         VALUES ('old', 'manual', 'failed', 'p/', 't0', 't1', 'boom'),
-                ('live', 'manual', 'running', 'p/', 't2', NULL, NULL)`,
-      );
-      agent.setState({ run: { id: "live", status: "running", startedAt: "t2", finishedAt: null, error: null } });
+      insertRun(ctx, { id: "old", status: "failed", startedAt: "t0", finishedAt: "t1", error: "boom" });
+      insertRun(ctx, { id: "live", status: "running", startedAt: "t2" });
+      agent.setState({ run: liveRun({ id: "live", startedAt: "t2" }) });
       await agent.markRun("old", "failed", "boom");
       return agent.state;
     });
@@ -186,10 +176,8 @@ describe("markRun when the D1 summary write fails", () => {
     const { siteId } = await ownerOfNewSite();
     const stub = await getAgentByName(env.SITE_AGENT, siteId);
     const result = await runInDurableObject(stub, async (agent: SiteAgent, ctx) => {
-      ctx.storage.sql.exec(
-        "INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at) VALUES ('r', 'manual', 'running', 'p/', 't')",
-      );
-      agent.setState({ run: { id: "r", status: "running", startedAt: "t", finishedAt: null, error: null } });
+      insertRun(ctx, liveRun());
+      agent.setState({ run: liveRun() });
       const prepare = vi.spyOn(env.DB, "prepare").mockImplementation(() => {
         throw new Error("D1 down");
       });
@@ -208,22 +196,76 @@ describe("markRun when the D1 summary write fails", () => {
   });
 });
 
+describe("a run's progress", () => {
+  const score = { performance: 41, accessibility: 90, bestPractices: 80, seo: 100 };
+
+  async function runningSite() {
+    const { siteId } = await ownerOfNewSite();
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    await runInDurableObject(stub, (agent: SiteAgent, ctx) => {
+      insertRun(ctx, liveRun());
+      agent.setState({ run: liveRun() });
+    });
+    return { siteId, stub };
+  }
+
+  it("counts landed runs per job, and merges early findings by key", async () => {
+    const { stub } = await runningSite();
+    await stub.landed("r", "mobile", 2);
+    await stub.landed("r", "site", 1);
+    await stub.foundEarly("r", [{ key: "a", system: "Images" }, { key: "b", system: "CSS" }]);
+    await stub.foundEarly("r", [{ key: "a", system: "Images" }, { key: "c", system: "Images" }]);
+    const run = (await stub.currentRun())!;
+    expect(run.landed).toEqual({ mobile: 2, desktop: 0, site: 1 });
+    expect(run.early.map((f) => f.key)).toEqual(["a", "b", "c"]);
+  });
+
+  it("ignores updates for an older run", async () => {
+    const { stub } = await runningSite();
+    await stub.landed("old", "mobile", 5);
+    await stub.foundEarly("old", [{ key: "a", system: "Images" }]);
+    await stub.recordScore("old", score);
+    expect(await stub.currentRun()).toEqual(liveRun());
+  });
+
+  it("keeps the site's last score when a run fails", async () => {
+    const { siteId, stub } = await runningSite();
+    await env.DB.prepare("UPDATE sites SET latest_score_json = 'last', scan_queued_at = 't' WHERE id = ?").bind(siteId).run();
+    await stub.recordScore("r", score);
+    await stub.markRun("r", "failed", "boom");
+    const site = await env.DB.prepare("SELECT latest_score_json AS score, scan_queued_at AS queued FROM sites WHERE id = ?")
+      .bind(siteId)
+      .first();
+    expect(site).toEqual({ score: "last", queued: null });
+  });
+});
+
+describe("removing a site", () => {
+  it("deletes its files and no other site's, and stops all five containers", async () => {
+    const stop = vi.spyOn(Measurer.prototype, "stop");
+    const { siteId } = await ownerOfNewSite();
+    const other = await seedSite();
+    for (const id of [siteId, other]) await env.FILES.put(`${runPrefix(id, "r")}raw/a.json`, "{}");
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    await runInDurableObject(stub, (agent: SiteAgent) => agent.setState({ run: liveRun() }));
+    await stub.remove();
+    expect((await env.FILES.list({ prefix: `sites/${siteId}/` })).objects).toEqual([]);
+    expect((await env.FILES.list({ prefix: `sites/${other}/` })).objects).toHaveLength(1);
+    expect(stop).toHaveBeenCalledTimes(JOBS.length);
+    stop.mockRestore();
+  });
+});
+
 describe("per-site migrations", () => {
   it("applies each migration once across wake-ups", async () => {
     const { siteId } = await ownerOfNewSite();
     const stub = await getAgentByName(env.SITE_AGENT, siteId);
-    const read = (_agent: SiteAgent, state: DurableObjectState) => {
-      const sql = state.storage.sql;
-      return {
-        version: sql.exec<{ version: number }>("SELECT version FROM hobbes_schema").toArray(),
-        tables: sql.exec("SELECT name FROM sqlite_master WHERE name = 'analysis_runs'").toArray().length,
-      };
-    };
     await runInDurableObject(stub, async (agent: SiteAgent) => agent.onStart());
-    const after = await runInDurableObject(stub, read);
-    expect(after.tables).toBe(1);
-    expect(after.version).toHaveLength(1);
-    expect(after.version[0]!.version).toBe(MIGRATIONS.length);
+    const after = await runInDurableObject(stub, (_agent: SiteAgent, { storage: { sql } }) => ({
+      versions: sql.exec("SELECT version FROM hobbes_schema").toArray(),
+      tables: sql.exec("SELECT name FROM sqlite_master WHERE name = 'analysis_runs'").toArray().length,
+    }));
+    expect(after).toEqual({ versions: [{ version: MIGRATIONS.length }], tables: 1 });
   });
 });
 

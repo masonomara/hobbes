@@ -1,18 +1,6 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from "vitest";
-import evaluation from "../measure/hobbes/tools/evaluation.py?raw";
-import systems from "../measure/hobbes/tools/systems.py?raw";
 import { bannedWords } from "../src/banned-words";
-import analysisWorkflow from "../src/analysis-workflow.ts?raw";
-import auth from "../src/auth.ts?raw";
-import email from "../src/email.ts?raw";
-import github from "../src/github.ts?raw";
-import html from "../src/html.ts?raw";
-import index from "../src/index.ts?raw";
-import landing from "../src/landing.ts?raw";
-import signIn from "../src/sign-in.ts?raw";
-import siteAgent from "../src/site-agent.ts?raw";
-import sites from "../src/sites.ts?raw";
 
 describe("bannedWords", () => {
   it.each([
@@ -63,9 +51,14 @@ describe("bannedWords", () => {
   });
 });
 
-// Add each new source of user-facing strings here.
+// Every file that can hold user-facing strings. banned-words.ts is left out, because it lists the words.
+const SOURCES = import.meta.glob<string>(
+  ["../src/*.ts", "!../src/banned-words.ts", "../measure/hobbes/tools/{evaluation,systems}.py"],
+  { query: "?raw", import: "default", eager: true },
+);
+
 describe("text Hobbes shows today", () => {
-  it.each(Object.entries({ evaluation, systems, analysisWorkflow, auth, email, github, html, index, landing, signIn, siteAgent, sites }))("%s has no banned words", (_name, source) => {
+  it.each(Object.entries(SOURCES))("%s has no banned words", (_path, source) => {
     expect(source.length).toBeGreaterThan(0);
     expect(bannedWords(source)).toEqual([]);
   });
