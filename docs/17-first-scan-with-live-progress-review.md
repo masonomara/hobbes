@@ -51,7 +51,7 @@ Every task in the plan's checklist is ticked, and the code for each one is there
     - [x] Files: `test/measurer.test.ts`. Check: the lost-stream test expects `destroy` last, and a new test checks the file names `findings` sends.
 
 8. **Your usual local database doesn't have migration `0005` yet.** `docs/16-first-scan-with-live-progress-plan.md:1441` says so in a note, and `wrangler d1 migrations list hobbes --local` confirms it. Until it's applied, `npm run dev` can't start a scan or open a site's screen, because both use `scan_queued_at`.
-    - [ ] Files: none. Check: run `npm run db:migrate:local`.
+    - [x] Files: none. Check: run `npm run db:migrate:local`.
 
 ### Changes outside the plan
 
@@ -59,12 +59,15 @@ None of these look wrong. Each needs only a yes or no from you.
 
 9. **A `timeout` failure was added.** `src/measurer.ts:11`, `src/analysis-workflow.ts:13`. The container already answers `timeout` when `/resolve` or `/findings` takes over 60 seconds, and the plan's code had no message for it. Members see "This site couldn't be scanned." It has no test.
     - [ ] Files: none, or `test/workflow.test.ts`. Check: you keep it, with or without a test.
+    - Question: keep it? It stays until you say no.
 
 10. **The site screen says "Scan failed" when a site has no run and no score.** `src/sites.ts:162-167`. The plan's code said "Scanning" there, forever, when the first scan never reached the agent. It has a test.
     - [ ] Files: none. Check: you keep it.
+    - Question: keep it? It stays until you say no.
 
 11. **Comments and one generated file changed too.** The header comments of `measure/server.py`, `measure/hobbes/tools/job.py`, and `measure/hobbes/tools/crawl.py` now describe the new behavior, and `worker-configuration.d.ts` was regenerated for the new binding. The plan lists neither change. One line in `job.py:16` runs well past the others.
     - [ ] Files: none, or `measure/hobbes/tools/job.py`. Check: you keep them.
+    - The long line in `job.py` is wrapped. Question: keep the rest? They stay until you say no.
 
 ## My review
 

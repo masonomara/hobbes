@@ -13,8 +13,8 @@ Reads the golden path from $HOBBES_TOML and writes into <run_dir>/raw/, the same
 Hazel's cycle writes. stdout carries one JSON event per line: {"file": name} as each
 Lighthouse run lands, {"early": [{"key", "system"}]} after the first, or
 {"error": "challenge", "message": ...} when a challenge page stood in for a page, or
-{"error": "failed", "message": ...} when a page couldn't be measured. `resolve` reports "address" for a private address and "locked" for a site behind
-a password. Exit 3 on a challenge, 1 on any other failure.
+{"error": "failed", "message": ...} when a page couldn't be measured. `resolve` reports
+"address" for a private address and "locked" for a site behind a password. Exit 3 on a challenge, 1 on any other failure.
 """
 
 import json
