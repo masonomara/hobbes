@@ -33,6 +33,11 @@ dialog { text-align: left; width: min(20rem, calc(100vw - 2.5rem)); padding: 1.2
 dialog::backdrop { background: rgb(0 0 0 / 0.6); }
 .sign-in form, dialog form { display: grid; gap: 0.75rem; }
 dialog .button { width: 100%; margin-top: 0.75rem; }
+.score { font-size: 3rem; font-weight: 600; line-height: 1.1; margin: 0.5rem 0 1.5rem; font-variant-numeric: tabular-nums; }
+.score.text { font-size: 1.125rem; font-weight: 400; color: var(--muted); }
+.rows { list-style: none; margin: 0 0 1.5rem; padding: 0; font-variant-numeric: tabular-nums; }
+.rows li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
+progress { width: 50%; accent-color: var(--text); }
 
 /* The landing page is always dark: :root's light-dark() colors follow color-scheme. */
 :root:has(.landing) { color-scheme: dark; --accent: #ff8a1f; background: #0b0b0c; }

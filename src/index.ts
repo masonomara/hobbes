@@ -4,7 +4,7 @@ import { gitHubCallback, toGitHub } from "./github";
 import { redirect } from "./html";
 import { landing } from "./landing";
 import { codeScreen, sendCode, signInScreen, verifyCode } from "./sign-in";
-import { addSite, removeSite, sitesScreen } from "./sites";
+import { addSite, removeSite, scanAgain, siteScreen, sitesScreen } from "./sites";
 import { SESSION_EXPIRES_HEADER, SESSION_ID_HEADER } from "./site-agent";
 
 export { AnalysisWorkflow } from "./analysis-workflow";
@@ -12,6 +12,7 @@ export { DenyPrivate, Measurer } from "./measurer";
 export { SiteAgent } from "./site-agent";
 
 const sitePattern = new URLPattern({ pathname: "/api/sites/:siteId" });
+const screenPattern = new URLPattern({ pathname: "/sites/:siteId" });
 const analysesPattern = new URLPattern({ pathname: "/api/sites/:siteId/analyses" });
 const agentPattern = new URLPattern({ pathname: "/agents/site-agent/:siteId" });
 
@@ -76,10 +77,20 @@ async function route(request: Request, env: Env): Promise<Response> {
       const user = await currentUser(request, env);
       return user ? addSite(request, env, user) : redirect("/sign-in");
     }
+    case "POST /sites/scan":
+      return scanAgain(request, env);
     case "POST /sites/remove": {
       const user = await currentUser(request, env);
       return user ? removeSite(request, env, user) : redirect("/sign-in");
     }
+  }
+
+  const screen = screenPattern.exec(request.url);
+  if (screen && (request.method === "GET" || request.method === "HEAD")) {
+    const siteId = screen.pathname.groups.siteId!;
+    const member = await requireMember(request, env, siteId);
+    // Signed out, or not a member: the home page says which.
+    return member instanceof Response ? redirect("/") : siteScreen(env, siteId);
   }
 
   const site = sitePattern.exec(request.url);

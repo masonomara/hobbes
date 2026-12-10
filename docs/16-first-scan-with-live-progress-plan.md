@@ -1427,9 +1427,9 @@ Worker:
 - [x] **Workflow**: the score shows before the crawl ends and is saved when the run completes. Jobs use the address after redirects. One failed job stops the others. Members see the fixed message and never the container's own text.
 - [x] **Score** *(new)*: medians are averaged across devices and rounded down. A missing category throws.
 - [x] **Agent** *(new)*: early findings merge by key. Updates for an older run are ignored. A failed run keeps the last score.
-- [ ] **Queue** *(new)*: three waiting sites read 1, 2, and 3 in line. When the first starts, the others move up. A scan that has waited under 5 seconds says "Scanning". Removed sites don't count.
-- [ ] **Site screen** *(new)*: each state in The screen shows as listed. Another user goes to `/`.
-- [ ] **Scan again** *(new)*: a member starts a run. A non-member, or a signed-out visitor, starts nothing. The 21st scan in a day shows the limit message and starts nothing.
+- [x] **Queue** *(new)*: three waiting sites read 1, 2, and 3 in line. When the first starts, the others move up. A scan that has waited under 5 seconds says "Scanning". Removed sites don't count.
+- [x] **Site screen** *(new)*: each state in The screen shows as listed. Another user goes to `/`.
+- [x] **Scan again** *(new)*: a member starts a run. A non-member, or a signed-out visitor, starts nothing. The 21st scan in a day shows the limit message and starts nothing.
 - [x] **Removal** *(new)*: the site's R2 files are gone, another site's files stay, and all five containers are told to stop.
 - [x] **Banned words**: `src/measurer.ts` joins the list in `test/banned-words.test.ts`.
 
@@ -1494,8 +1494,8 @@ These replace steps 7 and 8 of plan 14, which were waiting for this feature. I w
 - [x] Remove a site's files and containers
 
 ### Phase 3: Screens
-- [ ] Live updates and styles
-- [ ] Site screen
+- [x] Live updates and styles
+- [x] Site screen
 
 ### Phase 4: Check and hand off
 - [ ] Browser check

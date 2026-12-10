@@ -1,6 +1,7 @@
 import { getAgentByName } from "agents";
-import type { Role, User } from "./auth";
+import { requireMember, type Role, type User } from "./auth";
 import type { Ranges } from "./measurer";
+import type { Run } from "./site-agent";
 import { errorText, formField, type Html, html, page, redirect } from "./html";
 
 /** `sites.latest_score_json`: each category's latest score, 0 to 100. */
@@ -61,7 +62,7 @@ function siteRow(site: SiteRow): Html {
   const remove = html`<button type="button" class="quiet" popovertarget="remove-${site.id}" aria-label="Remove ${name}">Remove</button>
 <dialog popover id="remove-${site.id}" aria-labelledby="remove-${site.id}-title"><h2 id="remove-${site.id}-title">Remove ${name} and its results?</h2>
 <form method="post" action="/sites/remove"><input type="hidden" name="site" value="${site.id}"><button>Remove</button></form></dialog>`;
-  return html`<tr><th scope="row">${name}</th><td>${score}</td><td>${site.role === "owner" ? remove : ""}</td></tr>`;
+  return html`<tr><th scope="row"><a href="/sites/${site.id}">${name}</a></th><td id="score-${site.id}" data-live="${site.id}">${score}</td><td>${site.role === "owner" ? remove : ""}</td></tr>`;
 }
 
 export async function sitesScreen(env: Env, user: User, failed?: { url: string; error: string }): Promise<Response> {
@@ -81,7 +82,8 @@ export async function sitesScreen(env: Env, user: User, failed?: { url: string; 
 </form>
 ${errorText(failed?.error)}
 ${results.length ? html`<table><thead><tr><th scope="col">Site</th><th scope="col">Score</th><td></td></tr></thead><tbody>${results.map(siteRow)}</tbody></table>` : ""}
-</main>`,
+</main>
+<script src="/live.js" data-page="/" defer></script>`,
     failed ? 400 : 200,
   );
 }
@@ -131,7 +133,64 @@ export async function addSite(request: Request, env: Env, user: User): Promise<R
       error: full ? `You have ${MAX_SITES} sites. Remove one to add another.` : "Too many new sites today. Try again tomorrow.",
     });
   }
-  return redirect("/");
+  return redirect(inserted!.meta.changes ? `/sites/${id}` : "/");
+}
+
+const RUNS = 5;
+
+function progress(label: string, value: number | null, max: number): Html {
+  const bar = value === null ? html`<progress aria-label="${label}"></progress>` : html`<progress aria-label="${label}" value="${value}" max="${max}"></progress>`;
+  return html`<li><span>${label}</span>${bar}</li>`;
+}
+
+// One site: its scan while it runs, then its score and what was found.
+export async function siteScreen(env: Env, siteId: string, error?: string): Promise<Response> {
+  const site = await env.DB.prepare(
+    `SELECT url, latest_score_json AS score,
+            (SELECT count(*) FROM sites q WHERE q.removed_at IS NULL AND q.scan_queued_at <= s.scan_queued_at) AS place
+       FROM sites s WHERE id = ?`,
+  )
+    .bind(siteId)
+    .first<{ url: string; score: string | null; place: number }>();
+  const agent = await getAgentByName(env.SITE_AGENT, siteId);
+  const run = (await agent.currentRun()) as Run | null;
+  const active = run?.status === "queued" || run?.status === "running";
+  const score = active ? run.score : site!.score ? (JSON.parse(site!.score) as LatestScore) : null;
+  const systems = active ? countSystems(run.early) : await agent.systems();
+  // A scan with room to run starts in about a second, so only a longer wait is shown as a line.
+  const waiting = run?.status === "queued" && Date.now() - Date.parse(run.startedAt) > 5_000;
+  const status =
+    run?.status === "failed" ? (run.error ?? "")
+    : waiting ? `Number ${site!.place} in line`
+    : score ? blendedScore(score)
+    // No run and no score: the first scan never reached the agent.
+    : active ? "Scanning" : "Scan failed";
+  return page(html`<header><a href="/">Sites</a></header>
+<main>
+<h1>${site!.url.replace("https://", "")}</h1>
+<div id="status" role="status" data-live="${siteId}"><p class="${typeof status === "number" ? "score" : "score text"}">${status}</p></div>
+<div id="scan" data-live="${siteId}"${run?.status === "queued" ? html` data-queued` : ""}>
+${run?.status === "running" ? html`<ul class="rows">${[progress("Mobile", run.landed.mobile, RUNS), progress("Desktop", run.landed.desktop, RUNS), progress("All pages", run.landed.site || null, 1)]}</ul>` : ""}
+${systems.length ? html`<ul class="rows">${systems.map((s) => html`<li><span>${s.system}</span><span>${s.count}</span></li>`)}</ul>` : ""}
+${active ? "" : html`<form method="post" action="/sites/scan"><input type="hidden" name="site" value="${siteId}"><button>Scan again</button></form>`}
+</div>
+${errorText(error)}
+</main>
+<script src="/live.js" data-page="/sites/${siteId}" defer></script>`, error ? 429 : 200);
+}
+
+function countSystems(found: Run["early"]) {
+  const counts = new Map<string, number>();
+  for (const { system } of found) counts.set(system, (counts.get(system) ?? 0) + 1);
+  return [...counts].map(([system, count]) => ({ system, count })).sort((a, b) => b.count - a.count || a.system.localeCompare(b.system));
+}
+
+export async function scanAgain(request: Request, env: Env): Promise<Response> {
+  const id = await formField(request, "site");
+  const member = await requireMember(request, env, id);
+  if (member instanceof Response) return redirect("/");
+  const result = await (await getAgentByName(env.SITE_AGENT, id)).startAnalysis("manual");
+  return "retryAfterSeconds" in result ? siteScreen(env, id, "Too many scans today. Try again tomorrow.") : redirect(`/sites/${id}`);
 }
 
 export async function removeSite(request: Request, env: Env, user: User): Promise<Response> {
