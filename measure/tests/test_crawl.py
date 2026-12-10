@@ -79,6 +79,14 @@ class SelectPages(unittest.TestCase):
                 self.assertEqual(crawl.select_pages(sitemap, False)[0], chosen)
         self.assertEqual(len(crawl.select_pages(pages, True)[0]), 1_000)
 
+    def test_a_site_just_past_the_limit_keeps_200_pages(self):
+        for total in (201, 399, 401):
+            pages = [f"https://example.test/blog/{i:04}" for i in range(total)]
+            with self.subTest(total), mock.patch.object(crawl.config, "sample_path", return_value=""):
+                chosen, _ = crawl.select_pages(pages, False)
+                self.assertEqual(len(set(chosen)), 200)
+                self.assertEqual(crawl.select_pages(pages, False)[0], chosen)
+
 
 class Sitemap(http.server.BaseHTTPRequestHandler):
     """A site whose sitemap index points its children elsewhere."""

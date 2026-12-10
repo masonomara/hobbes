@@ -82,11 +82,10 @@ def select_pages(pages, full):
 
 
 def _cap(pages, note):
-    """Every Nth page, so the same sitemap always gives the same set."""
+    """MAX_PAGES pages, evenly spread, so the same sitemap always gives the same set."""
     if len(pages) <= MAX_PAGES:
         return pages, note
-    step = -(-len(pages) // MAX_PAGES)
-    chosen = pages[::step]
+    chosen = [pages[i * len(pages) // MAX_PAGES] for i in range(MAX_PAGES)]
     return chosen, f"{note}, then {len(chosen)}/{len(pages)} kept"
 
 

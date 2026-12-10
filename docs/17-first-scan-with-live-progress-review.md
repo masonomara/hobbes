@@ -38,7 +38,7 @@ Diff review of branch `phase-1-url-scan/first-scan-with-live-progress` against `
     - [x] Files: `measure/hobbes/tools/seo.py`, `measure/tests/test_address.py` or `test_psi.py`. Check: new test: a fetch that redirects to a private address is refused. `address.PublicOnly` already does this for `/resolve`.
 
 6. **A site with 201 pages gets 101 crawled (minor).** `measure/hobbes/tools/crawl.py:88`. Over 200 pages, the crawl takes every 2nd, 3rd, or Nth page, so just past the limit the count drops by half. The plan says the crawl covers up to 200 pages, which is still true, but adding one page to a site can halve its crawl and make its findings look fixed. From reading.
-    - [ ] Files: `measure/hobbes/tools/crawl.py`, `measure/tests/test_crawl.py`. Check: 201 pages become 200, and the same ones each time.
+    - [x] Files: `measure/hobbes/tools/crawl.py`, `measure/tests/test_crawl.py`. Check: 201 pages become 200, and the same ones each time.
 
 ### Missed tasks and gaps
 
