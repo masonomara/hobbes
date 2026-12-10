@@ -12,12 +12,15 @@ async function refresh() {
   }
   busy = true;
   try {
-    const res = await fetch(page);
+    const res = await fetch(page).catch(() => null);
+    // Offline. The sockets are down too, and each one refreshes the page when it's back.
+    if (!res) return;
     if (!res.ok || res.redirected) return location.assign(page);
     const next = new DOMParser().parseFromString(await res.text(), "text/html");
     for (const el of document.querySelectorAll("[data-live]")) {
       const fresh = next.getElementById(el.id);
-      if (!fresh) continue;
+      // Signed out, or the site was removed.
+      if (!fresh?.dataset.live) return location.assign(page);
       if (el.innerHTML !== fresh.innerHTML) el.replaceChildren(...fresh.childNodes);
       el.toggleAttribute("data-queued", fresh.hasAttribute("data-queued"));
     }
@@ -30,15 +33,22 @@ async function refresh() {
   }
 }
 
-function listen(siteId) {
+function listen(siteId, delay = 3_000) {
   const socket = new WebSocket(`/agents/site-agent/${siteId}`);
+  let opened = false;
+  socket.onopen = () => {
+    opened = true;
+  };
   socket.onmessage = (event) => {
     if (JSON.parse(event.data).type === "cf_agent_state") refresh();
   };
-  socket.onclose = (event) => {
-    // Signed out, or the site was removed. Anything else is a dropped connection.
-    if (event.code === 4001 || event.code === 4004) location.assign(page);
-    else setTimeout(listen, 3000, siteId);
+  socket.onclose = async (event) => {
+    // Signed out, or the site was removed.
+    if (event.code === 4001 || event.code === 4004) return location.assign(page);
+    if (opened) return setTimeout(listen, 3_000, siteId);
+    // Offline, or refused. A page that has lost access is refused for good, and only the page itself says so.
+    await refresh();
+    setTimeout(listen, delay, siteId, Math.min(delay * 2, 60_000));
   };
 }
 

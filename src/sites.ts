@@ -53,21 +53,23 @@ export function siteOrigin(input: string): string | null {
   return `${url.protocol}//${host}`;
 }
 
-type SiteRow = { id: string; url: string; role: Role; score: string | null; latestRunAt: string | null };
+type SiteRow = { id: string; url: string; role: Role; score: string | null; latestRunAt: string | null; removedAt: string | null };
 
 function siteRow(site: SiteRow): Html {
   const name = site.url.replace("https://", "");
   // Adding a site starts its first scan, so a site with no finished run is still being scanned.
   const score = site.score ? blendedScore(JSON.parse(site.score) as LatestScore) : site.latestRunAt ? "Scan failed" : "Scanning";
+  // Nobody can watch a site whose removal hasn't finished.
+  const live = site.removedAt ? "" : html` data-live="${site.id}"`;
   const remove = html`<button type="button" class="quiet" popovertarget="remove-${site.id}" aria-label="Remove ${name}">Remove</button>
 <dialog popover id="remove-${site.id}" aria-labelledby="remove-${site.id}-title"><h2 id="remove-${site.id}-title">Remove ${name} and its results?</h2>
 <form method="post" action="/sites/remove"><input type="hidden" name="site" value="${site.id}"><button>Remove</button></form></dialog>`;
-  return html`<tr><th scope="row"><a href="/sites/${site.id}">${name}</a></th><td id="score-${site.id}" data-live="${site.id}">${score}</td><td>${site.role === "owner" ? remove : ""}</td></tr>`;
+  return html`<tr><th scope="row"><a href="/sites/${site.id}">${name}</a></th><td id="score-${site.id}"${live}>${score}</td><td>${site.role === "owner" ? remove : ""}</td></tr>`;
 }
 
 export async function sitesScreen(env: Env, user: User, failed?: { url: string; error: string }): Promise<Response> {
   const { results } = await env.DB.prepare(
-    `SELECT s.id, s.url, m.role, s.latest_score_json AS score, s.latest_run_at AS latestRunAt
+    `SELECT s.id, s.url, m.role, s.latest_score_json AS score, s.latest_run_at AS latestRunAt, s.removed_at AS removedAt
        FROM memberships m JOIN sites s ON s.id = m.site_id WHERE m.user_id = ?
         AND (s.removed_at IS NULL OR m.role = 'owner') ORDER BY s.created_at DESC`,
   )
