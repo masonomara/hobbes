@@ -8,21 +8,36 @@ I built a throwaway draft outside the repo, and the code below comes from it.
 
 - **Tested:**
   - It type-checks. 162 Worker tests and the 59 existing Python tests pass, and so does `measure/tests/smoke.sh`.
-  - Real scans of `example.com` ran in Docker under `wrangler dev`. The latest showed its first run and early findings at 17 s, the score at 81 s, and finished at 82 s.
+  - Real scans of `example.com` ran in Docker under `wrangler dev`. The latest showed its first run and early findings at 17 s, the score at 80 s, and finished at 81 s.
   - In Chrome at 375 px, the page kept itself up to date without reloading.
-  - I replayed the Phase 2 and 3 code in task order on a clean copy. It type-checked and its tests passed after every task.
+  - I replayed the Phase 2 and 3 code in task order on a clean copy. It type-checked and its tests passed after every task. The four fixes below came after that replay, and were tested together.
 - **Not tested:** anything on Cloudflare itself, including real timings, cost, and the containers' start time.
 - **Not written yet:** the tests marked *new* under Verification.
 
-## Decisions for you
+**The bar is Linear's website and Apple Notes** (decided, `docs/01-goal.md`, Experience Principles). Each choice has to help the user, the developer, and the agent at once:
 
-I picked a default for each. Add a `NOTE:` to change one.
+- **Users**: enter a URL, and the scan fills in by itself. One number, one list, one button.
+- **Developers**: one Worker, with no new package and no build step. One new file talks to containers, and one short script keeps pages live. Tests run without Docker.
+- **Agents**: each container does one job, and one request (`GET /api/sites/<id>`) returns the whole live state of a scan.
+
+I checked the plan against that bar again and fixed four things in the draft:
+
+1. **A mistyped address sent the Sites screen into an endless reload.** The live script fetched the wrong page after a form error. I reproduced it in Chrome, and it now loads once and keeps the error.
+2. **A new scan could flash "Number 1 in line"** for a moment, even with no line. The position now shows only after a 5-second wait.
+3. **Scan again did nothing at the daily limit.** It now says "Too many scans today. Try again tomorrow."
+4. **A store behind a password got its password page scored.** The scan now stops and says "This site is behind a password."
+
+## Decisions
+
+All five are settled (2026-12-09).
 
 1. **Adding a site opens that site's screen.** It's new, at `/sites/<id>`, and it's where the scan shows live. *Scorecard and Findings screens* will build on it.
 2. **Findings show as a count per system** ("Images 2"), not as titles. Today's titles are written for agents ("button-name — 12 node(s)"). Readable findings come with *Scorecard and Findings screens*.
 3. **Only the home page gets the Lighthouse runs for now.** The crawl still covers up to 200 pages. *Golden paths* adds more measured pages.
 4. **At most 20 scans run at once**, across all customers. It caps the bill, and it's one number in `wrangler.jsonc`.
-5. **The two Lighthouse containers get 2 CPUs each**, not the 1 that `docs/03-research.md` assumed. Lighthouse asks for [at least 2 dedicated cores](https://github.com/GoogleChrome/lighthouse/blob/main/docs/variability.md). I estimate $0.03 a scan if each device takes 3 minutes.
+5. **The two Lighthouse containers get 2 CPUs each**, not the 1 that `docs/03-research.md` assumed. I estimate $0.03 a scan if each device takes 3 minutes.
+   - **We use Lighthouse and Chrome together, and no API.** Lighthouse is Google's open-source testing tool. It runs inside our container and drives a real Chrome there (`measure/lab.mjs`). Google's hosted version, the PageSpeed Insights API, isn't used.
+   - Both share the container's CPUs, so Lighthouse asks for [at least 2 dedicated cores](https://github.com/GoogleChrome/lighthouse/blob/main/docs/variability.md) to keep scores steady.
 
 ## What exists today
 
@@ -45,7 +60,7 @@ start → resolve ─┬─ measure mobile ──┬─ score ─┬─ findings
 
 | Step | Does | Container |
 | --- | --- | --- |
-| resolve | Follows redirects to the site's real address, and refuses private ones | `basic` |
+| resolve | Follows redirects to the site's real address. Stops if it's private or behind a password | `basic` |
 | measure mobile, measure desktop | 5 Lighthouse runs and an axe pass | `standard-3` (2 CPUs, 8 GB) |
 | measure site | Crawl and SEO | `standard-1` |
 | score | Averages the medians and shows the score | none |
@@ -53,7 +68,7 @@ start → resolve ─┬─ measure mobile ──┬─ score ─┬─ findings
 
 - **Each job gets its own container**, because work beside a Lighthouse run would skew its timings. The scope's "one per device" still holds for the Lighthouse runs.
 - **The score doesn't wait for the crawl**, which can take minutes on a big site.
-- **A job is retried once**, which covers a container or a deploy that died. A blocked or private site isn't retried.
+- **A job is retried once**, which covers a container or a deploy that died. A blocked, private, or locked site isn't retried.
 - **If any job fails, the rest stop.** The site keeps its last score.
 
 ### Cloudflare's container API changed
@@ -65,7 +80,7 @@ The scope note names the `Container` class, `sleepAfter`, and `instance_type`. C
 ### Live progress
 
 - The agent's live state gains the runs landed per device, the early findings, and the score.
-- A 45-line script, `public/live.js`, listens to the site's WebSocket. On each change it fetches the page again and swaps in the parts marked `data-live`. **The server stays the only place that builds HTML.**
+- A 47-line script, `public/live.js`, listens to the site's WebSocket. On each change it fetches the page again and swaps in the parts marked `data-live`. Each page tells the script which address to fetch. **The server stays the only place that builds HTML.**
 - This is the small script that plan 14 expected (Why server-rendered HTML). The Content Security Policy now allows scripts and connections from Hobbes's own address, and still blocks inline scripts.
 
 ### Findings after the first run
@@ -76,6 +91,7 @@ After the first Lighthouse run, the container runs the normal catalog on that on
 
 - Cloudflare holds back runs past the limit (`concurrency` on the Workflow), but it doesn't report a position.
 - So `sites.scan_queued_at` records when a scan joined the queue and is cleared when it starts. The position is the number of sites with that time or earlier: "Number 3 in line".
+- A scan with room to run starts in about a second, so the position shows only after 5 seconds.
 - `wrangler dev` doesn't apply the limit, so a test covers the position.
 
 ### The screen
@@ -84,12 +100,12 @@ After the first Lighthouse run, the container runs the normal catalog on that on
 
 | State | Status | Below it |
 | --- | --- | --- |
-| Waiting | "Number 3 in line" | nothing |
+| Waiting | "Scanning", then "Number 3 in line" after 5 seconds | nothing |
 | Running | "Scanning", then the score | Progress for **Mobile**, **Desktop**, and **All pages**, then the early findings per system |
 | Done | The score | Findings per system, and **Scan again** |
 | Failed | The reason, such as "This site blocked the scan." | The last findings, and **Scan again** |
 
-**Scan again** is there because a finished or failed scan needs a next action (Experience Principles). Scores on the Sites screen update live too, and each site's name links to its screen.
+**Scan again** is there because a finished or failed scan needs a next action (Experience Principles). At the limit of 20 scans a day, it says "Too many scans today. Try again tomorrow." Scores on the Sites screen update live too, and each site's name links to its screen.
 
 ### Private addresses
 
@@ -121,8 +137,8 @@ This does steps 2 and 3 of Private addresses in plan 14.
 
 | File | Change |
 | --- | --- |
-| `measure/hobbes/tools/address.py` | New. Follows redirects and refuses private addresses |
-| `measure/hobbes/tools/job.py` | `resolve` mode, early findings, the `address` error |
+| `measure/hobbes/tools/address.py` | New. Follows redirects, and refuses private addresses and locked sites |
+| `measure/hobbes/tools/job.py` | `resolve` mode, early findings, the `address` and `locked` errors |
 | `measure/hobbes/tools/crawl.py` | At most 200 pages. A site with no sitemap no longer fails |
 | `measure/hobbes/tools/psi.py`, `measure/lab.mjs` | Refuse a page that loaded anything from a private address |
 | `measure/server.py` | `/resolve`, early findings, and a connection bug fix |
@@ -189,6 +205,10 @@ class NotPublic(Exception):
     """A URL that leads to a private address. The container never loads it."""
 
 
+class Locked(Exception):
+    """A site behind a password. Measuring it would score the password page."""
+
+
 def check(url):
     u = urllib.parse.urlsplit(url)
     if u.scheme not in ("http", "https") or not u.hostname:
@@ -207,15 +227,20 @@ class PublicOnly(urllib.request.HTTPRedirectHandler):
 
 
 def resolve(url):
-    """The URL after its redirects, with every hop checked. Raises NotPublic, or OSError when
-    nothing answers. An error page is still an answer: the lab decides what it means."""
+    """The URL after its redirects, with every hop checked. Raises NotPublic, Locked, or OSError when
+    nothing answers. Any other error page is still an answer: the lab decides what it means."""
     check(url)
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     try:
         with urllib.request.build_opener(PublicOnly).open(req, timeout=30) as r:
-            return r.geturl()
+            final = r.geturl()
     except urllib.error.HTTPError as e:
-        return e.geturl()
+        if e.code == 401:
+            raise Locked(url)
+        final = e.geturl()
+    if urllib.parse.urlsplit(final).path.endswith("/password"):   # where a private Shopify store sends every page
+        raise Locked(url)
+    return final
 ```
 
 ### `measure/hobbes/tools/job.py`
@@ -287,11 +312,14 @@ def resolve(url):
 +            resolve(run)
          else:
              site(run)
-@@ -94,4 +128,7 @@
+@@ -94,4 +128,10 @@
          print(json.dumps({"error": "challenge", "message": str(e)}), flush=True)
          sys.exit(3)
 +    except address.NotPublic as e:
 +        print(json.dumps({"error": "address", "message": str(e)}), flush=True)
++        sys.exit(1)
++    except address.Locked as e:
++        print(json.dumps({"error": "locked", "message": str(e)}), flush=True)
 +        sys.exit(1)
      except Failed as e:
          print(json.dumps({"error": "failed", "message": str(e)}), flush=True)
@@ -685,7 +713,7 @@ export const JOBS = ["resolve", "mobile", "desktop", "site", "findings"] as cons
 export type Scan = { siteId: string; runId: string; url: string };
 /** ranges-<device>.json: each page's median per metric. */
 export type Ranges = Record<string, Record<string, { median: number }>>;
-export type Failure = { error: "address" | "challenge" | "failed"; message: string };
+export type Failure = { error: "address" | "locked" | "challenge" | "failed"; message: string };
 type Event = { file: string; text: string } | { early: { key: string; system: string }[] } | { done: { versions: unknown } } | Failure;
 
 export const measurer = (env: Env, runId: string, job: (typeof JOBS)[number]) => env.MEASURER.getByName(`${runId}:${job}`);
@@ -846,6 +874,7 @@ import { latestScore } from "./sites";
 // What members see. The container's own message can quote a tool's output, so it only goes to the logs.
 const MESSAGES: Record<Failure["error"], string> = {
   address: "This site's address isn't public.",
+  locked: "This site is behind a password.",
   challenge: "This site blocked the scan.",
   failed: "This site couldn't be scanned.",
 };
@@ -949,10 +978,10 @@ function check<T>(result: T): Exclude<T, Failure> {
  ${results.length ? html`<table><thead><tr><th scope="col">Site</th><th scope="col">Score</th><td></td></tr></thead><tbody>${results.map(siteRow)}</tbody></table>` : ""}
 -</main>`,
 +</main>
-+<script src="/live.js" defer></script>`,
++<script src="/live.js" data-page="/" defer></script>`,
      failed ? 400 : 200,
    );
-@@ -116,7 +134,58 @@
+@@ -116,7 +134,60 @@
      });
    }
 -  return redirect("/");
@@ -967,7 +996,7 @@ function check<T>(result: T): Exclude<T, Failure> {
 +}
 +
 +// One site: its scan while it runs, then its score and what was found.
-+export async function siteScreen(env: Env, siteId: string): Promise<Response> {
++export async function siteScreen(env: Env, siteId: string, error?: string): Promise<Response> {
 +  const site = await env.DB.prepare(
 +    `SELECT url, latest_score_json AS score,
 +            (SELECT count(*) FROM sites q WHERE q.removed_at IS NULL AND q.scan_queued_at <= s.scan_queued_at) AS place
@@ -980,8 +1009,10 @@ function check<T>(result: T): Exclude<T, Failure> {
 +  const active = run?.status === "queued" || run?.status === "running";
 +  const score = active ? run.score : site!.score ? (JSON.parse(site!.score) as LatestScore) : null;
 +  const systems = active ? countSystems(run.early) : await agent.systems();
++  // A scan with room to run starts in about a second, so only a longer wait is shown as a line.
++  const waiting = run?.status === "queued" && Date.now() - Date.parse(run.startedAt) > 5_000;
 +  const status =
-+    run?.status === "failed" ? (run.error ?? "") : run?.status === "queued" ? `Number ${site!.place} in line` : score ? blendedScore(score) : "Scanning";
++    run?.status === "failed" ? (run.error ?? "") : waiting ? `Number ${site!.place} in line` : score ? blendedScore(score) : "Scanning";
 +  return page(html`<header><a href="/">Sites</a></header>
 +<main>
 +<h1>${site!.url.replace("https://", "")}</h1>
@@ -991,8 +1022,9 @@ function check<T>(result: T): Exclude<T, Failure> {
 +${systems.length ? html`<ul class="rows">${systems.map((s) => html`<li><span>${s.system}</span><span>${s.count}</span></li>`)}</ul>` : ""}
 +${active ? "" : html`<form method="post" action="/sites/scan"><input type="hidden" name="site" value="${siteId}"><button>Scan again</button></form>`}
 +</div>
++${errorText(error)}
 +</main>
-+<script src="/live.js" defer></script>`);
++<script src="/live.js" data-page="/sites/${siteId}" defer></script>`, error ? 429 : 200);
 +}
 +
 +function countSystems(found: Run["early"]) {
@@ -1005,9 +1037,8 @@ function check<T>(result: T): Exclude<T, Failure> {
 +  const id = await formField(request, "site");
 +  const member = await requireMember(request, env, id);
 +  if (member instanceof Response) return redirect("/");
-+  // Over the daily cap, the page stays as it is.
-+  await (await getAgentByName(env.SITE_AGENT, id)).startAnalysis("manual");
-+  return redirect(`/sites/${id}`);
++  const result = await (await getAgentByName(env.SITE_AGENT, id)).startAnalysis("manual");
++  return "retryAfterSeconds" in result ? siteScreen(env, id, "Too many scans today. Try again tomorrow.") : redirect(`/sites/${id}`);
 +}
 +
  export async function removeSite(request: Request, env: Env, user: User): Promise<Response> {
@@ -1071,6 +1102,8 @@ function check<T>(result: T): Exclude<T, Failure> {
 ```js
 // Keeps every [data-live] element current. Its value is a site ID, and that site's agent sends a
 // message on each change. The page itself is fetched again, so the server stays the only renderer.
+// The script tag names the page to fetch, because a form's error shows at the form's own address.
+const { page } = document.currentScript.dataset;
 let busy = false;
 let again = false;
 
@@ -1081,8 +1114,8 @@ async function refresh() {
   }
   busy = true;
   try {
-    const res = await fetch(location.href);
-    if (!res.ok || res.redirected) return location.reload();
+    const res = await fetch(page);
+    if (!res.ok || res.redirected) return location.assign(page);
     const next = new DOMParser().parseFromString(await res.text(), "text/html");
     for (const el of document.querySelectorAll("[data-live]")) {
       const fresh = next.getElementById(el.id);
@@ -1106,7 +1139,7 @@ function listen(siteId) {
   };
   socket.onclose = (event) => {
     // Signed out, or the site was removed. Anything else is a dropped connection.
-    if (event.code === 4001 || event.code === 4004) location.reload();
+    if (event.code === 4001 || event.code === 4004) location.assign(page);
     else setTimeout(listen, 3000, siteId);
   };
 }
@@ -1381,7 +1414,7 @@ From Business Rules: **every limit is enforced server-side**.
 
 Container (Python):
 
-- [ ] **Address** *(new)*: loopback, private, link-local, and IPv6 private addresses are refused. So is a public URL that redirects to one. A 404 still counts as an answer.
+- [ ] **Address** *(new)*: loopback, private, link-local, and IPv6 private addresses are refused. So is a public URL that redirects to one. A 404 still counts as an answer. A 401, or a redirect to `/password`, counts as locked.
 - [ ] **Resolve** *(new)*: `/resolve` answers with the final URL, and with 422 `address` for a private one.
 - [ ] **Connection** *(new)*: every reply carries `Connection: close`. Write this first and see it fail.
 - [ ] **Early findings** *(new)*: they're sent once, after the first page's first run. They never include a timing-based check, and every one is in the full catalog for the same run.
@@ -1394,9 +1427,9 @@ Worker:
 - [ ] **Workflow**: the score shows before the crawl ends and is saved when the run completes. Jobs use the address after redirects. One failed job stops the others. Members see the fixed message and never the container's own text.
 - [ ] **Score** *(new)*: medians are averaged across devices and rounded down. A missing category throws.
 - [ ] **Agent** *(new)*: early findings merge by key. Updates for an older run are ignored. A failed run keeps the last score.
-- [ ] **Queue** *(new)*: three waiting sites read 1, 2, and 3 in line. When the first starts, the others move up. Removed sites don't count.
+- [ ] **Queue** *(new)*: three waiting sites read 1, 2, and 3 in line. When the first starts, the others move up. A scan that has waited under 5 seconds says "Scanning". Removed sites don't count.
 - [ ] **Site screen** *(new)*: each state in The screen shows as listed. Another user goes to `/`.
-- [ ] **Scan again** *(new)*: a member starts a run. A non-member, or a signed-out visitor, starts nothing.
+- [ ] **Scan again** *(new)*: a member starts a run. A non-member, or a signed-out visitor, starts nothing. The 21st scan in a day shows the limit message and starts nothing.
 - [ ] **Removal** *(new)*: the site's R2 files are gone, another site's files stay, and all five containers are told to stop.
 - [ ] **Banned words**: `src/measurer.ts` joins the list in `test/banned-words.test.ts`.
 
@@ -1416,7 +1449,7 @@ Worker:
 | A deploy in the middle of a scan kills its containers | The job is retried once, from the beginning. Deploy when few scans are running |
 | Cloudflare doesn't promise to start waiting scans in order | The position can be off by a few. It still reaches the front |
 | A page can send a blind request to a private address on a port other than 80 | See Private addresses. **Never give the container a secret** |
-| A password-protected store gets its password page scored | Known gap. *Shopify blocked-scan handling* is the place to detect it |
+| A site behind a password can't be scanned | It fails with a clear reason instead of a wrong score. The check covers Shopify's password page and the browser's built-in login prompt, but not every custom login page. Entering a password or a test account, and handling MFA, comes with *Logged-in flows* (`docs/04-scope.md`), because it means storing customers' secrets |
 | More measured pages could push `/findings` past its 64 MiB limit | One page is far below it. *Golden paths* has to check this |
 | Stopping a scan logs "The container stopped during /lab" | Harmless. It's the stopped job ending |
 | The container image now builds on every `npm run dev` and deploy | Docker has to be running. The first build takes minutes, and later ones reuse it |
@@ -1473,12 +1506,12 @@ These replace steps 7 and 8 of plan 14, which were waiting for this feature. I w
 Do them in order. Each uses the code in this plan. Write a task's tests first and see them fail.
 
 ## Task docs/16-first-scan-with-live-progress-plan.md · Phase 1, refuse private addresses
-- Goal: the container follows a site's redirects and refuses any address that isn't public.
+- Goal: the container follows a site's redirects, and refuses any address that isn't public and any site behind a password.
 - Files: `measure/hobbes/tools/address.py` (new), `measure/hobbes/tools/job.py`, `measure/tests/test_address.py` (new)
 - Steps:
   1. Write the Address tests from Verification. Mock `socket.getaddrinfo` for public names, and use a local `http.server` for redirects.
   2. Write `address.py` as in this plan.
-  3. In `job.py`, add only the `address` import, the `resolve` function, its branch in `main`, and the `address.NotPublic` handler.
+  3. In `job.py`, add only the `address` import, the `resolve` function, its branch in `main`, and the handlers for `address.NotPublic` and `address.Locked`.
 - Check: `python3 -m unittest discover -s measure/tests`
 - Done when: all tests pass, old and new.
 - Out of scope: early findings, `server.py`. Don't push.
@@ -1639,7 +1672,8 @@ Do them in order. Each uses the code in this plan. Write a task's tests first an
   3. Watch the screen without touching it. Progress, early findings, and the score should each appear by themselves. The console should show no errors.
   4. Click **Scan again**. The second scan should finish too.
   5. Add a second site and remove it mid-scan. `docker ps` should show no `workerd-` container left for it.
-  6. Repeat step 2 at 1280 px wide.
+  6. On the Sites screen, with a site listed, add `localhost:3000`. The error should stay, and the page should load once.
+  7. Repeat step 2 at 1280 px wide.
 - Check: the screen at `http://localhost:8790/sites/<id>`
 - Done when: every step behaves as described.
 - Out of scope: deploying. Don't push.
@@ -1650,7 +1684,7 @@ Do them in order. Each uses the code in this plan. Write a task's tests first an
 - Steps:
   1. In `docs/04-scope.md`, tick this feature. Note that the container uses `ctx.container` with the `durable_object` policy instead of the `Container` class, `sleepAfter`, and `instance_type`, and that the app can go public once Your steps in this plan are done.
   2. Under *Scorecard and Findings screens*, note that `/sites/<id>` exists with links from the Sites screen, and that this feature replaces its counts per system with readable findings.
-  3. Under *Golden paths*, note that it has to check the `/findings` size limit. Under *Shopify blocked-scan handling*, note the password page gap.
+  3. Under *Golden paths*, note that it has to check the `/findings` size limit. Under *Logged-in flows*, note that it also lets an owner enter a store password or a test account, stored encrypted, and handles MFA. Today's containers hold no secrets, so it has to revisit Private addresses in this plan first.
   4. In `AGENTS.md`, add `src/measurer.ts` and `public/live.js` to Layout. Say that `npm run dev` needs Docker and `npm test` doesn't, and that the container must never get a secret. Remove `crawl.py` and `job.py` from No test setup, because both have unit tests.
   5. Tick everything done in this plan.
 - Check: `npm run typecheck && npm test`
