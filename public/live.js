@@ -4,6 +4,7 @@
 const { page } = document.currentScript.dataset;
 let busy = false;
 let again = false;
+let retry;
 
 async function refresh() {
   if (busy) {
@@ -13,9 +14,13 @@ async function refresh() {
   busy = true;
   try {
     const res = await fetch(page).catch(() => null);
-    // Offline. The sockets are down too, and each one refreshes the page when it's back.
-    if (!res) return;
-    if (!res.ok || res.redirected) return location.assign(page);
+    // Offline, rate limited, or a server error. The page stays as it is, and this change is still owed.
+    clearTimeout(retry);
+    if (!res?.ok) {
+      retry = setTimeout(refresh, 10_000);
+      return;
+    }
+    if (res.redirected) return location.assign(page);
     const next = new DOMParser().parseFromString(await res.text(), "text/html");
     for (const el of document.querySelectorAll("[data-live]")) {
       const fresh = next.getElementById(el.id);
