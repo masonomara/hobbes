@@ -14,6 +14,7 @@ sys.path.insert(0, str(HERE.parent / "hobbes" / "tools"))
 import psi
 import seo
 import config
+from address import NotPublic
 from challenge import Challenged
 
 URLS = [("Home", "https://example.test/")]
@@ -63,6 +64,16 @@ class Capture(TmpRaw):
                 psi.capture(self.raw, URLS, True, strategies=("mobile",))
         self.assertEqual(len(calls), 3)
         self.assertFalse(psi.cache_path(self.raw, URLS[0][1], "mobile").exists())
+
+
+class ReadLab(unittest.TestCase):
+    def output(self, private):
+        return json.dumps({"axe": {}, "_page": {"status": 200, "title": "Home", "html": "<html></html>", "private": private}})
+
+    def test_a_page_that_loaded_from_a_private_address_is_refused(self):
+        with self.assertRaisesRegex(NotPublic, "http://10.0.0.1/x.js"):
+            psi.read_lab(URLS[0][1], self.output("http://10.0.0.1/x.js"))
+        self.assertEqual(psi.read_lab(URLS[0][1], self.output(None))[0], {"axe": {}})
 
 
 class Ranges(TmpRaw):

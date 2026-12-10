@@ -1414,12 +1414,12 @@ From Business Rules: **every limit is enforced server-side**.
 
 Container (Python):
 
-- [ ] **Address** *(new)*: loopback, private, link-local, and IPv6 private addresses are refused. So is a public URL that redirects to one. A 404 still counts as an answer. A 401, or a redirect to `/password`, counts as locked.
-- [ ] **Resolve** *(new)*: `/resolve` answers with the final URL, and with 422 `address` for a private one.
-- [ ] **Connection** *(new)*: every reply carries `Connection: close`. Write this first and see it fail.
-- [ ] **Early findings** *(new)*: they're sent once, after the first page's first run. They never include a timing-based check, and every one is in the full catalog for the same run.
-- [ ] **Private responses** *(new)*: `read_lab` refuses a page whose `_page.private` is set.
-- [ ] **Crawl** *(new)*: 1,000 pages become at most 200, the same ones each time. A missing or empty sitemap falls back to the measured page. A 500 still fails.
+- [x] **Address** *(new)*: loopback, private, link-local, and IPv6 private addresses are refused. So is a public URL that redirects to one. A 404 still counts as an answer. A 401, or a redirect to `/password`, counts as locked.
+- [x] **Resolve** *(new)*: `/resolve` answers with the final URL, and with 422 `address` for a private one.
+- [x] **Connection** *(new)*: every reply carries `Connection: close`. Write this first and see it fail.
+- [x] **Early findings** *(new)*: they're sent once, after the first page's first run. They never include a timing-based check, and every one is in the full catalog for the same run.
+- [x] **Private responses** *(new)*: `read_lab` refuses a page whose `_page.private` is set.
+- [x] **Crawl** *(new)*: 1,000 pages become at most 200, the same ones each time. A missing or empty sitemap falls back to the measured page. A 500 still fails.
 
 Worker:
 
@@ -1436,8 +1436,8 @@ Worker:
 ### Commands
 
 - [ ] `npm run typecheck && npm test`, with Docker not running
-- [ ] `python3 -m unittest discover -s measure/tests`
-- [ ] `bash measure/tests/smoke.sh` (needs Docker, about 8 minutes on a Mac)
+- [x] `python3 -m unittest discover -s measure/tests`
+- [x] `bash measure/tests/smoke.sh` (needs Docker, about 8 minutes on a Mac)
 - [ ] `npm run db:migrate:local`, then `npm run dev` (now needs Docker), then a real scan in Chrome
 
 ## Risks
@@ -1477,12 +1477,12 @@ These replace steps 7 and 8 of plan 14, which were waiting for this feature. I w
 ## Checklist
 
 ### Phase 1: Container
-- [ ] Refuse private addresses
-- [ ] Server: resolve, early findings, connection fix
-- [ ] Check every response's address
-- [ ] Early findings
-- [ ] Crawl limits
-- [ ] Smoke test
+- [x] Refuse private addresses
+- [x] Server: resolve, early findings, connection fix
+- [x] Check every response's address
+- [x] Early findings
+- [x] Crawl limits
+- [x] Smoke test
 
 ### Phase 2: Run the scan
 - [ ] Tests without Docker

@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -56,6 +58,40 @@ class Lab(RunDir):
         failed = subprocess.CompletedProcess([], 1, "", "net::ERR_NAME_NOT_RESOLVED")
         with self.assertRaisesRegex(job.Failed, "ERR_NAME_NOT_RESOLVED"):
             self.lab(job.MIN_RUNS, failed)
+
+
+# One steady check, one that depends on timing, and one accessibility check, all failing.
+LIGHTHOUSE = {"lighthouseResult": {
+    "categories": {
+        "performance": {"score": 0.5, "auditRefs": [{"id": "unused-javascript"}, {"id": "server-response-time"}]},
+        "accessibility": {"score": 0.5, "auditRefs": [{"id": "button-name"}]},
+    },
+    "audits": {
+        "unused-javascript": {"score": 0, "title": "Reduce unused JavaScript"},
+        "server-response-time": {"score": 0, "title": "Reduce server response time"},
+        "button-name": {"score": 0, "scoreDisplayMode": "binary", "title": "Buttons need a name"},
+    },
+}}
+
+
+class Early(RunDir):
+    def test_the_first_run_sends_its_timing_free_findings_once(self):
+        pages = [("Home", URL), ("Product", "https://example.test/products/a")]
+        out = io.StringIO()
+        with mock.patch.object(psi, "fetch", return_value=LIGHTHOUSE), \
+             mock.patch.object(job.config, "golden_path", return_value=pages), \
+             mock.patch.object(psi, "run_lab", return_value=subprocess.CompletedProcess([], 0, AXE, "")), \
+             contextlib.redirect_stdout(out):
+            job.lab(self.run_dir, "mobile")
+        events = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual([i for i, e in enumerate(events) if "early" in e], [1])   # right after the first file
+        early = {f["key"]: f["system"] for f in events[1]["early"]}
+        self.assertEqual(sorted(early), ["a11y/lighthouse/button-name", "perf/lighthouse/unused-javascript"])
+
+        (self.run_dir / "raw" / "crawl.json").write_text("{}")
+        job.findings(self.run_dir)
+        catalog = json.loads((self.run_dir / "findings.json").read_text())["findings"]
+        self.assertLessEqual(early.items(), {f["key"]: f["system"] for f in catalog}.items())
 
 
 class Site(RunDir):

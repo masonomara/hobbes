@@ -21,6 +21,7 @@ from collections import Counter
 from pathlib import Path
 
 # Golden path comes from hobbes.toml via config.py (one source per client).
+import address
 import challenge
 from config import golden_path
 DEFAULT_URLS = golden_path()
@@ -94,6 +95,8 @@ def read_lab(url, stdout):
     challenge page stood in for the page."""
     d = json.loads(stdout)
     page = d.pop("_page")
+    if page.get("private"):
+        raise address.NotPublic(page["private"])
     challenge.check(url, page["status"], page["title"], page["html"])
     return d, page
 

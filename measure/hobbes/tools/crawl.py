@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -50,20 +51,24 @@ LIMITS = ["--max-reqs-per-sec=1", "--workers=1", "--timeout=15",
 # high-volume type (named by [cycle].sample_path, e.g. "/products/"). That type is
 # template-driven, so a slice reveals the same template-level issues (missing
 # description, heading order, missing alt) as the whole would, without hammering
-# the host past its throttle. With no sample_path set, every page is crawled.
+# the host past its throttle. With no sample_path set, every page is in it.
+# Either way it stops at MAX_PAGES.
 # full=True overrides this and crawls the entire sitemap (slow, for an occasional
 # complete audit). The sample is deterministic, so the page set — and the counts —
 # are identical every cycle.
 SAMPLE_SIZE = 100   # how many of the high-volume page type to keep when subsampling
+MAX_PAGES = 200     # at 1 request a second, a site with thousands of other pages would take hours
 
 
 def select_pages(pages, full):
     """Choose the crawl set from the full sitemap. Returns (chosen, note).
-    Subsamples the one high-volume page type named by [cycle].sample_path. With no
-    sample_path set (or full=True), takes every page."""
+    Subsamples the one high-volume page type named by [cycle].sample_path. Keeps
+    at most MAX_PAGES. full=True takes every page."""
     pat = config.sample_path()
-    if full or not pat:
-        return pages, "full sitemap" if full else "all pages (no sample_path set)"
+    if full:
+        return pages, "full sitemap"
+    if not pat:
+        return _cap(pages, "all pages (no sample_path set)")
     bucket = [p for p in pages if pat in p]
     other = [p for p in pages if pat not in p]
     if len(bucket) > SAMPLE_SIZE:
@@ -73,7 +78,16 @@ def select_pages(pages, full):
         sample = bucket
     chosen = sorted(set(other) | set(sample))
     note = f"all {len(other)} other + {len(sample)}/{len(bucket)} '{pat}' sampled"
-    return chosen, note
+    return _cap(chosen, note)
+
+
+def _cap(pages, note):
+    """Every Nth page, so the same sitemap always gives the same set."""
+    if len(pages) <= MAX_PAGES:
+        return pages, note
+    step = -(-len(pages) // MAX_PAGES)
+    chosen = pages[::step]
+    return chosen, f"{note}, then {len(chosen)}/{len(pages)} kept"
 
 
 def site_root():
@@ -198,13 +212,17 @@ def run_crawl(fresh, cache, full=False):
     print(f"… expanding sitemap for {root}", file=sys.stderr, flush=True)
     try:
         sitemap, notes = expand_sitemap(root)
+    except urllib.error.HTTPError as e:
+        if e.code not in (404, 410):
+            sys.exit(f"✗ could not read sitemap ({e}).")
+        sitemap, notes = [], ["no sitemap"]
     except Exception as e:
         sys.exit(f"✗ could not read sitemap ({e}). The crawl is sitemap-driven; "
                  f"confirm {root}sitemap.xml is reachable.")
     for n in notes:
         print(f"  ⚠ {n}", file=sys.stderr, flush=True)
-    if not sitemap:
-        sys.exit("✗ sitemap expanded to 0 pages — nothing to crawl.")
+    if not sitemap:   # plenty of sites have none. The measured pages are still worth checking
+        sitemap = sorted({url for _, url in DEFAULT_URLS})
     pages, sample_note = select_pages(sitemap, full)
     print(f"  ✓ {len(sitemap)} pages in sitemap → crawling {len(pages)} ({sample_note})",
           file=sys.stderr, flush=True)

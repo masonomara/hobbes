@@ -6,6 +6,7 @@ server.py — the measurement container's HTTP contract. One job at a time.
   POST /lab      {"device": "mobile"|"desktop", "pages": [{"url", "label"?}]}
   POST /site     {"pages": [...], "sample_path"?: "/products/"}
   POST /findings {"pages": [...], "files": {"<name>": "<file text>"}}
+  POST /resolve  {"pages": [{"url"}]}
 
 /findings takes the raw/ files a catalog reads (crawl.json, and <slug>-<device>.psi.json,
 .axe.json, .seo.json) and answers 200 with findings.json ({"systems", "findings",
@@ -13,8 +14,11 @@ server.py — the measurement container's HTTP contract. One job at a time.
 when the catalog can't be built (no crawl.json) or takes over FINDINGS_TIMEOUT. It's one
 reply, not a stream. The body may be up to 64 MiB.
 
+/resolve answers 200 with {"url"}, where the first page's URL leads after its redirects, or 422
+with "address" for a private address and "locked" for a site behind a password.
+
 /lab and /site answer with NDJSON: {"file", "text"} for each file in raw/ (Lighthouse runs as they
-land, the rest when the job ends), then {"done": {"versions"}} or {"error", "message"}.
+land, the rest when the job ends), {"early"} after /lab's first run, then {"done": {"versions"}} or {"error", "message"}.
 A stream that ends with neither means the container died.
 """
 
@@ -120,6 +124,8 @@ class Handler(BaseHTTPRequestHandler):
         if content_type:
             self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
+        # HTTP/1.0 closes after each reply. Unannounced, the caller reuses the dead connection.
+        self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(data)
 
@@ -134,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200 if self.path == "/health" else 404)
 
     def do_POST(self):
-        if self.path not in ("/lab", "/site", "/findings"):
+        if self.path not in ("/lab", "/site", "/findings", "/resolve"):
             return self.reply(404)
         files = None
         try:
@@ -152,8 +158,8 @@ class Handler(BaseHTTPRequestHandler):
         run = Path(tempfile.mkdtemp(prefix="hobbes-"))
         try:
             (run / "hobbes.toml").write_text(toml)
-            if files is not None:
-                return self.run_findings(run, files)
+            if files is not None or self.path == "/resolve":
+                return self.run_once(run, self.path.lstrip("/"), files or {})
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
             self.send_header("Connection", "close")
@@ -174,24 +180,25 @@ class Handler(BaseHTTPRequestHandler):
         threading.Thread(target=self.watch_caller, args=(proc, gone), daemon=True).start()
         return proc, gone
 
-    def run_findings(self, run, files):
+    def run_once(self, run, mode, files):
+        """A job with one JSON reply, read from <run>/<mode>.json."""
         (run / "raw").mkdir()
         for name, text in files.items():
             (run / "raw" / name).write_text(text)
-        proc, gone = self.start_job(run, "findings")
+        proc, gone = self.start_job(run, mode)
         try:
             stdout, _ = proc.communicate(timeout=FINDINGS_TIMEOUT)
         except subprocess.TimeoutExpired:
             stop(proc)
             proc.communicate()
-            failure = {"error": "timeout", "message": f"Findings took over {FINDINGS_TIMEOUT} s"}
+            failure = {"error": "timeout", "message": f"{mode} took over {FINDINGS_TIMEOUT} s"}
             return self.reply(422, json.dumps(failure), "application/json")
         if gone.is_set():
             return
-        out = run / "findings.json"
+        out = run / f"{mode}.json"
         if proc.returncode == 0 and out.exists():
             return self.reply(200, out.read_text(), "application/json")
-        failure = {"error": "failed", "message": "Findings failed"}
+        failure = {"error": "failed", "message": f"{mode} failed"}
         try:
             failure = json.loads(stdout.strip().splitlines()[-1])
         except (IndexError, ValueError):
@@ -207,6 +214,8 @@ class Handler(BaseHTTPRequestHandler):
                 if "file" in ev:
                     self.send_file(run / "raw" / ev["file"])
                     sent.add(ev["file"])
+                elif "early" in ev:
+                    self.event(ev)
                 else:
                     failure = ev
             if gone.is_set():

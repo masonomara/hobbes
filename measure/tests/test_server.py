@@ -50,8 +50,15 @@ if mode == "findings":
         print(json.dumps({"error": "failed", "message": "crawl.json is missing"}), flush=True); sys.exit(1)
     (run / "findings.json").write_text(json.dumps({"systems": [], "findings": [], "markdown": "# x"}))
     sys.exit(0)
+if mode == "resolve":
+    if "private" in behavior:
+        print(json.dumps({"error": "address", "message": "http://10.0.0.1/"}), flush=True); sys.exit(1)
+    (run / "resolve.json").write_text(json.dumps({"url": "https://www.example.test/"}))
+    sys.exit(0)
 (raw / "a.json").write_text('{"n": 1}')
 print(json.dumps({"file": "a.json"}), flush=True)
+if "early" in behavior:
+    print(json.dumps({"early": [{"key": "k", "system": "Images"}]}), flush=True)
 (raw / "b.json").write_text('{"n": 2}')
 """
 
@@ -195,6 +202,28 @@ class Http(unittest.TestCase):
         self.assertEqual(events[1], {"file": "b.json", "text": '{"n": 2}'})
         self.assertEqual(events[2], {"done": {"versions": {"lighthouse": "13.7.0"}}})
         self.assertEqual(len(events), 3)
+
+    def test_early_findings_reach_the_caller_before_the_job_ends(self):
+        _, text = self.post("/lab", labeled(LAB_BODY, "early"))
+        events = [json.loads(line) for line in text.splitlines()]
+        self.assertEqual(events[1], {"early": [{"key": "k", "system": "Images"}]})
+        self.assertIn("done", events[-1])
+
+    def test_resolve_replies_with_the_final_url_or_422(self):
+        status, text = self.post("/resolve", {"pages": LAB_BODY["pages"]})
+        self.assertEqual((status, json.loads(text)), (200, {"url": "https://www.example.test/"}))
+        status, text = self.post("/resolve", labeled({}, "private"))
+        self.assertEqual((status, json.loads(text)["error"]), (422, "address"))
+
+    def test_every_reply_says_the_connection_closes(self):
+        for method, path, body in (("GET", "/health", None), ("POST", "/lab", {}), ("POST", "/lab", LAB_BODY),
+                                   ("POST", "/findings", FINDINGS_BODY), ("POST", "/nope", {})):
+            with self.subTest(f"{method} {path}"):
+                c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+                c.request(method, path, json.dumps(body) if body is not None else None)
+                r = c.getresponse()
+                r.read()
+                self.assertEqual(r.headers["Connection"], "close")
 
     def test_a_failed_job_ends_with_its_error_and_no_done(self):
         status, text = self.post("/lab", labeled(LAB_BODY, "challenge"))
