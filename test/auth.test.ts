@@ -4,7 +4,7 @@ import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import { currentUser, hashToken, signOut, startSession } from "../src/auth";
 import { SiteAgent } from "../src/site-agent";
-import { addMember, get, openSocket, seedSite, seedUser } from "./helpers";
+import { addMember, get, openSocket, ownerOfNewSite, seedSite, seedUser } from "./helpers";
 
 describe("membership check", () => {
   it("returns 401 with no cookie", async () => {
@@ -40,11 +40,9 @@ describe("membership check", () => {
   });
 
   it("rejects a non-GET with a wrong Origin before touching the site", async () => {
-    const siteId = await seedSite();
-    const user = await seedUser("origin@example.com");
-    await addMember(siteId, user.userId, "owner");
+    const { siteId, cookie } = await ownerOfNewSite();
     for (const origin of [undefined, "https://evil.example"]) {
-      const headers: Record<string, string> = { Cookie: user.cookie };
+      const headers: Record<string, string> = { Cookie: cookie };
       if (origin) headers.Origin = origin;
       const res = await exports.default.fetch(
         new Request(`http://example.com/api/sites/${siteId}/analyses`, { method: "POST", headers }),
@@ -91,16 +89,14 @@ describe("session expiry storage", () => {
 
 describe("response headers", () => {
   it("marks every response no-store and nosniff", async () => {
-    const siteId = await seedSite();
-    const user = await seedUser(`headers-${siteId}@example.com`);
-    await addMember(siteId, user.userId, "owner");
+    const { siteId, cookie } = await ownerOfNewSite();
     const outsider = await seedUser(`headers-outsider-${siteId}@example.com`);
     const responses = [
-      await get(`/api/sites/${siteId}`, user.cookie), // 200
+      await get(`/api/sites/${siteId}`, cookie), // 200
       await get(`/api/sites/${siteId}`), // 401
       await get(`/api/sites/${siteId}`, outsider.cookie), // 404
       await exports.default.fetch(
-        new Request(`http://example.com/api/sites/${siteId}/analyses`, { method: "POST", headers: { Cookie: user.cookie } }),
+        new Request(`http://example.com/api/sites/${siteId}/analyses`, { method: "POST", headers: { Cookie: cookie } }),
       ), // 403
     ];
     expect(responses.map((r) => r.status)).toEqual([200, 401, 404, 403]);

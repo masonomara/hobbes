@@ -53,10 +53,12 @@ export function siteOrigin(input: string): string | null {
   return `${url.protocol}//${host}`;
 }
 
+const siteName = (url: string) => url.replace("https://", "");
+
 type SiteRow = { id: string; url: string; role: Role; score: string | null; latestRunAt: string | null; removedAt: string | null };
 
 function siteRow(site: SiteRow): Html {
-  const name = site.url.replace("https://", "");
+  const name = siteName(site.url);
   // Adding a site starts its first scan, so a site with no finished run is still being scanned.
   const score =
     site.removedAt ? "Removal didn’t finish"
@@ -122,74 +124,87 @@ export async function addSite(request: Request, env: Env, user: User): Promise<R
     ).bind(user.id, url),
     env.DB.prepare("SELECT count(*) AS n FROM sites WHERE added_by = ? AND removed_at IS NULL").bind(user.id),
   ]);
-  if (inserted!.meta.changes) {
-    try {
-      await (await getAgentByName(env.SITE_AGENT, id)).startAnalysis("signup");
-    } catch (error) {
-      // The site is added either way. If the call never reached the agent, no run exists to fail, so
-      // this is what makes the row say "Scan failed".
-      console.error(`First scan of site ${id} couldn't start:`, error);
-      await env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(new Date().toISOString(), id).run();
-    }
-  } else if (!listed!.results[0]!.n) {
+  if (!inserted!.meta.changes) {
+    if (listed!.results[0]!.n) return redirect("/");
     const full = kept!.results[0]!.n >= MAX_SITES;
     return sitesScreen(env, user, {
       url: input,
       error: full ? `You have ${MAX_SITES} sites. Remove one to add another.` : "Too many new sites today. Try again tomorrow.",
     });
   }
-  return redirect(inserted!.meta.changes ? `/sites/${id}` : "/");
+  try {
+    await (await getAgentByName(env.SITE_AGENT, id)).startAnalysis("signup");
+  } catch (error) {
+    // The site is added either way. If the call never reached the agent, no run exists to fail, so
+    // this is what makes the row say "Scan failed".
+    console.error(`First scan of site ${id} couldn't start:`, error);
+    await env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(new Date().toISOString(), id).run();
+  }
+  return redirect(`/sites/${id}`);
 }
 
 const RUNS = 5;
 
-function tests(device: string, done: number): Html {
-  return html`<li><span>${device} tests</span><progress aria-label="${device} tests" value="${done}" max="${RUNS}"></progress><span>${done} of ${RUNS} done</span></li>`;
+function progressRow(name: string, text: string, bar?: { value: number; max: number }): Html {
+  const amount = bar ? html` value="${bar.value}" max="${bar.max}"` : "";
+  return html`<li><span>${name}</span><progress aria-label="${name}"${amount}></progress><span>${text}</span></li>`;
 }
 
+const testsRow = (name: string, done: number) => progressRow(name, `${done} of ${RUNS} done`, { value: done, max: RUNS });
+
 // The crawl doesn't say how far along it is.
-function crawl(done: boolean): Html {
-  const bar = done ? html`<progress aria-label="Page crawl" value="1" max="1"></progress>` : html`<progress aria-label="Page crawl"></progress>`;
-  return html`<li><span>Page crawl</span>${bar}<span>${done ? "Done" : "In progress"}</span></li>`;
-}
+const crawlRow = (done: boolean) =>
+  done ? progressRow("Page crawl", "Done", { value: 1, max: 1 }) : progressRow("Page crawl", "In progress");
 
 const when = (iso: string) => `${new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC`;
 
+function scanStatus(run: Run | null, place: number): string {
+  // The first scan never reached the agent.
+  if (!run) return "Scan failed. It didn’t start.";
+  if (run.status === "failed") return `Scan failed. ${run.error}`;
+  if (run.status === "complete") return `Scan finished ${when(run.finishedAt!)}`;
+  // A scan with room to run starts in about a second, so only a longer wait is shown as a line.
+  const waiting = run.status === "queued" && Date.now() - Date.parse(run.startedAt) > 5_000;
+  return waiting ? `Waiting to scan. Number ${place} in line.` : "Scanning";
+}
+
+const systemRow = ({ system, count }: { system: string; count: number }) =>
+  html`<li><span>${system}</span><span>${count} ${count === 1 ? "issue" : "issues"}</span></li>`;
+
 // One site: its scan while it runs, then its score and what was found.
 export async function siteScreen(env: Env, siteId: string, error?: string): Promise<Response> {
-  const site = await env.DB.prepare(
+  const site = (await env.DB.prepare(
     `SELECT url, latest_score_json AS score,
             (SELECT count(*) FROM sites q WHERE q.removed_at IS NULL AND q.scan_queued_at <= s.scan_queued_at) AS place
        FROM sites s WHERE id = ?`,
   )
     .bind(siteId)
-    .first<{ url: string; score: string | null; place: number }>();
+    .first<{ url: string; score: string | null; place: number }>())!;
   const agent = await getAgentByName(env.SITE_AGENT, siteId);
-  const run = (await agent.currentRun()) as Run | null;
+  const run: Run | null = await agent.currentRun();
   const active = run?.status === "queued" || run?.status === "running";
-  const score = active ? run.score : site!.score ? (JSON.parse(site!.score) as LatestScore) : null;
+  const score = active ? run.score : site.score ? (JSON.parse(site.score) as LatestScore) : null;
   const systems = active ? countSystems(run.early) : await agent.systems();
-  // A scan with room to run starts in about a second, so only a longer wait is shown as a line.
-  const waiting = run?.status === "queued" && Date.now() - Date.parse(run.startedAt) > 5_000;
-  const status =
-    run?.status === "failed" ? `Scan failed. ${run.error}`
-    : waiting ? `Waiting to scan. Number ${site!.place} in line.`
-    : active ? "Scanning"
-    : run ? `Scan finished ${when(run.finishedAt!)}`
-    // The first scan never reached the agent.
-    : "Scan failed. It didn’t start.";
   const heading =
     active ? "Issues found so far"
     : run?.status === "complete" ? "Issues found"
     : "Issues from the last finished scan";
+  const progress =
+    run?.status === "running"
+      ? html`<ul class="rows">${[
+          testsRow("Mobile tests", run.landed.mobile),
+          testsRow("Desktop tests", run.landed.desktop),
+          crawlRow(run.landed.site > 0),
+        ]}</ul>`
+      : "";
   return page(html`<header><a href="/">Sites</a></header>
 <main>
-<h1>${site!.url.replace("https://", "")}</h1>
-<div id="status" role="status" data-live="${siteId}"><p class="state">${status}</p>
+<h1>${siteName(site.url)}</h1>
+<div id="status" role="status" data-live="${siteId}"><p class="state">${scanStatus(run, site.place)}</p>
 ${score && run?.status !== "failed" ? html`<h2>Score</h2><p class="score">${blendedScore(score)}<span> out of 100</span></p>` : ""}</div>
-<div id="scan" data-live="${siteId}"${run?.status === "queued" ? html` data-queued` : ""}>
-${run?.status === "running" ? html`<ul class="rows">${[tests("Mobile", run.landed.mobile), tests("Desktop", run.landed.desktop), crawl(run.landed.site > 0)]}</ul>` : ""}
-${systems.length ? html`<h2>${heading}</h2><ul class="rows">${systems.map((s) => html`<li><span>${s.system}</span><span>${s.count} ${s.count === 1 ? "issue" : "issues"}</span></li>`)}</ul>` : ""}
+<div id="scan" data-live="${siteId}"${run?.status === "queued" ? " data-queued" : ""}>
+${progress}
+${systems.length ? html`<h2>${heading}</h2><ul class="rows">${systems.map(systemRow)}</ul>` : ""}
 ${run?.status === "complete" && !systems.length ? html`<h2>No automated failures found</h2>` : ""}
 ${active ? "" : html`<form method="post" action="/sites/scan"><input type="hidden" name="site" value="${siteId}"><button data-busy="Starting">Scan again</button></form>`}
 </div>

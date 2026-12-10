@@ -5,7 +5,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { User } from "../src/auth";
 import { type Run, SiteAgent } from "../src/site-agent";
 import { addSite, blendedScore, latestScore, removeSite, siteOrigin, sitesScreen } from "../src/sites";
-import { addMember, connect, get, mockMeasure, openSocket, ownerOfNewSite, seedSite, seedUser } from "./helpers";
+import {
+  addMember, connect, get, insertRun, liveRun, mockMeasure, openSocket, ownerOfNewSite, seedSite, seedUser,
+} from "./helpers";
+
+const SCORE = { performance: 40, accessibility: 90, seo: 100, bestPractices: 80 }; // blends to 73
+const SCORED = '<h2>Score</h2><p class="score">73<span> out of 100</span></p>';
+const LONG_AGO = "2020-01-01T00:00:00.000Z";
 
 const post = (path: string, data: Record<string, string>) =>
   new Request(`http://example.com${path}`, { method: "POST", body: new URLSearchParams(data) });
@@ -40,6 +46,12 @@ async function sharedSite(url: string) {
 const tablesOf = (siteId: string) =>
   runInDurableObject(env.SITE_AGENT.get(env.SITE_AGENT.idFromName(siteId)), (_agent, ctx) =>
     ctx.storage.sql.exec<{ name: string }>("SELECT name FROM sqlite_master").toArray().map((t) => t.name),
+  );
+
+// What started each of a site's runs.
+const triggersOf = async (siteId: string) =>
+  runInDurableObject(await getAgentByName(env.SITE_AGENT, siteId), (_agent, ctx) =>
+    ctx.storage.sql.exec("SELECT trigger FROM analysis_runs").toArray().map((r) => r.trigger),
   );
 
 let introspector: Awaited<ReturnType<typeof mockMeasure>>;
@@ -90,7 +102,7 @@ describe("score", () => {
   it("blends the four categories and rounds down", () => {
     expect(blendedScore({ performance: 100, accessibility: 100, seo: 100, bestPractices: 100 })).toBe(100);
     expect(blendedScore({ performance: 99, accessibility: 100, seo: 100, bestPractices: 100 })).toBe(99);
-    expect(blendedScore({ performance: 40, accessibility: 90, seo: 100, bestPractices: 80 })).toBe(73);
+    expect(blendedScore(SCORE)).toBe(73);
   });
 });
 
@@ -148,20 +160,16 @@ describe("scans", () => {
     const user = await newUser();
     await add(user, "scanned.com");
     const site = (await sitesOf(user.id))[0]!;
-    const agent = await getAgentByName(env.SITE_AGENT, site.id);
-    const runs = await runInDurableObject(agent, (_agent, ctx) =>
-      ctx.storage.sql.exec("SELECT trigger FROM analysis_runs").toArray(),
-    );
-    expect(runs).toEqual([{ trigger: "signup" }]);
+    expect(await triggersOf(site.id)).toEqual(["signup"]);
 
     // Let the scan finish, then clear its time, so it can't change the row between these checks.
+    const agent = await getAgentByName(env.SITE_AGENT, site.id);
     await vi.waitFor(async () => expect((await agent.currentRun())?.status).toBe("complete"));
     await env.DB.prepare("UPDATE sites SET latest_run_at = NULL, latest_score_json = NULL WHERE id = ?").bind(site.id).run();
     expect(await screenText(user)).toContain("Scanning");
     await env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(new Date().toISOString(), site.id).run();
     expect(await screenText(user)).toContain("Scan failed");
-    const score = JSON.stringify({ performance: 40, accessibility: 90, seo: 100, bestPractices: 80 });
-    await env.DB.prepare("UPDATE sites SET latest_score_json = ? WHERE id = ?").bind(score, site.id).run();
+    await env.DB.prepare("UPDATE sites SET latest_score_json = ? WHERE id = ?").bind(JSON.stringify(SCORE), site.id).run();
     const text = await screenText(user);
     expect(text).toContain(`<a href="/sites/${site.id}">scanned.com</a>`);
     expect(text).toContain(`<td id="score-${site.id}" data-live="${site.id}">73 out of 100</td>`);
@@ -173,18 +181,10 @@ describe("scans", () => {
 async function setRun(siteId: string, run: Partial<Run>) {
   const agent = await getAgentByName(env.SITE_AGENT, siteId);
   await runInDurableObject(agent, (a: SiteAgent) =>
-    a.setState({
-      run: {
-        id: "r", status: "running", startedAt: new Date().toISOString(), finishedAt: null, error: null,
-        landed: { mobile: 0, desktop: 0, site: 0 }, score: null, early: [], ...run,
-      },
-    }),
+    a.setState({ run: liveRun({ startedAt: new Date().toISOString(), ...run }) }),
   );
 }
 const siteText = async (siteId: string, cookie: string) => (await get(`/sites/${siteId}`, cookie)).text();
-const SCORE = { performance: 40, accessibility: 90, seo: 100, bestPractices: 80 };   // blends to 73
-const SCORED = '<h2>Score</h2><p class="score">73<span> out of 100</span></p>';
-const LONG_AGO = "2020-01-01T00:00:00.000Z";
 
 describe("the queue", () => {
   it("numbers waiting sites in order, moves them up when one starts, and skips removed sites", async () => {
@@ -202,9 +202,7 @@ describe("the queue", () => {
     const first = waiting[0]!.siteId;
     const agent = await getAgentByName(env.SITE_AGENT, first);
     await runInDurableObject(agent, (a: SiteAgent, ctx) => {
-      ctx.storage.sql.exec(
-        "INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at) VALUES ('r', 'manual', 'queued', 'p/', 't')",
-      );
+      insertRun(ctx, { id: "r", status: "queued" });
       return a.markRun("r", "running");
     });
     expect(await places()).toEqual([undefined, "Number 1 in line", "Number 2 in line"]);
@@ -284,9 +282,7 @@ describe("the site screen", () => {
     const { siteId } = await ownerOfNewSite();
     const outsider = await newUser();
     for (const cookie of [outsider.cookie, undefined]) {
-      const res = await exports.default.fetch(
-        new Request(`http://example.com/sites/${siteId}`, { redirect: "manual", headers: cookie ? { Cookie: cookie } : {} }),
-      );
+      const res = await get(`/sites/${siteId}`, cookie);
       expect([res.status, res.headers.get("Location")]).toEqual([303, "/"]);
     }
   });
@@ -302,10 +298,6 @@ describe("Scan again", () => {
         body: new URLSearchParams({ site: siteId }),
       }),
     );
-  const triggers = async (siteId: string) =>
-    runInDurableObject(await getAgentByName(env.SITE_AGENT, siteId), (_a: SiteAgent, ctx) =>
-      ctx.storage.sql.exec("SELECT trigger FROM analysis_runs").toArray().map((r) => r.trigger),
-    );
 
   it("starts a run for a member, and nothing for anyone else", async () => {
     const { siteId, cookie } = await ownerOfNewSite();
@@ -313,10 +305,10 @@ describe("Scan again", () => {
     for (const stranger of [outsider.cookie, undefined]) {
       expect((await scan(siteId, stranger)).headers.get("Location")).toBe("/");
     }
-    expect(await triggers(siteId)).toEqual([]);
+    expect(await triggersOf(siteId)).toEqual([]);
     const res = await scan(siteId, cookie);
     expect([res.status, res.headers.get("Location")]).toEqual([303, `/sites/${siteId}`]);
-    expect(await triggers(siteId)).toEqual(["manual"]);
+    expect(await triggersOf(siteId)).toEqual(["manual"]);
   });
 
   it("turns the row on the Sites screen from Scan failed to Scanning", async () => {
@@ -336,16 +328,13 @@ describe("Scan again", () => {
     const { siteId, cookie } = await ownerOfNewSite();
     await runInDurableObject(await getAgentByName(env.SITE_AGENT, siteId), (_a: SiteAgent, ctx) => {
       for (let i = 0; i < 20; i++) {
-        ctx.storage.sql.exec(
-          "INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at) VALUES (?, 'manual', 'complete', 'p/', ?)",
-          `r${i}`, new Date().toISOString(),
-        );
+        insertRun(ctx, { id: `r${i}`, status: "complete", startedAt: new Date().toISOString() });
       }
     });
     const res = await scan(siteId, cookie);
     expect(res.status).toBe(429);
     expect(await res.text()).toContain("Too many scans today. Try again tomorrow.");
-    expect(await triggers(siteId)).toHaveLength(20);
+    expect(await triggersOf(siteId)).toHaveLength(20);
   });
 });
 
@@ -423,7 +412,7 @@ describe("removal", () => {
     for (const user of [owner, member]) expect((await connect(site.id, user.cookie)).status).toBe(404);
 
     // Adding a site clears old removed ones. One whose removal isn't finished must survive that.
-    await env.DB.prepare("UPDATE sites SET created_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").bind(site.id).run();
+    await env.DB.prepare("UPDATE sites SET created_at = ? WHERE id = ?").bind(LONG_AGO, site.id).run();
     await add(owner, "another.com");
     expect(await listed(owner)).toBe(true);
 

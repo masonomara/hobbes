@@ -5,13 +5,14 @@ import type { Catalog } from "./site-agent";
 export type Device = "mobile" | "desktop";
 /** One container each, so no job slows another down. */
 export const JOBS = ["resolve", "mobile", "desktop", "site", "findings"] as const;
+export type Job = (typeof JOBS)[number];
 export type Scan = { siteId: string; runId: string; url: string };
 /** ranges-<device>.json: each page's median per metric. */
 export type Ranges = Record<string, Record<string, { median: number }>>;
 export type Failure = { error: "address" | "locked" | "challenge" | "failed" | "timeout"; message: string };
 type Event = { file: string; text: string } | { early: { key: string; system: string }[] } | { done: { versions: unknown } } | Failure;
 
-export const measurer = (env: Env, runId: string, job: (typeof JOBS)[number]) => env.MEASURER.getByName(`${runId}:${job}`);
+export const measurer = (env: Env, runId: string, job: Job) => env.MEASURER.getByName(`${runId}:${job}`);
 export const runPrefix = (siteId: string, runId: string) => `sites/${siteId}/runs/${runId}/`;
 
 // The crawl samples these instead of visiting every product.
@@ -53,15 +54,44 @@ export class Measurer extends DurableObject<Env> {
   }
 
   lab(scan: Scan, device: Device): Promise<{ ranges: Ranges } | Failure> {
-    return this.only((stops) => this.measure(stops, scan, device));
+    return this.only(async (stops) => {
+      const agent = await getAgentByName(this.env.SITE_AGENT, scan.siteId);
+      let ranges: Ranges = {};
+      let runs = 0;
+      const failure = await this.stream(stops, "standard-3", "lab", { device, pages: [{ url: scan.url }] }, scan, async (event) => {
+        if ("early" in event) return agent.foundEarly(scan.runId, event.early);
+        if (event.file === `ranges-${device}.json`) ranges = JSON.parse(event.text) as Ranges;
+        if (/-r\d\.psi\.json$/.test(event.file)) await agent.landed(scan.runId, device, ++runs);
+      });
+      return failure ?? { ranges };
+    });
   }
 
   site(scan: Scan): Promise<Failure | null> {
-    return this.only((stops) => this.crawl(stops, scan));
+    return this.only(async (stops) => {
+      const failure = await this.stream(stops, "standard-1", "site", { pages: [{ url: scan.url }], sample_path: SAMPLE_PATH }, scan);
+      if (!failure) await (await getAgentByName(this.env.SITE_AGENT, scan.siteId)).landed(scan.runId, "site", 1);
+      return failure;
+    });
   }
 
   findings(scan: Scan): Promise<Failure | null> {
-    return this.only((stops) => this.evaluate(stops, scan));
+    return this.only(async (stops) => {
+      const prefix = `${runPrefix(scan.siteId, scan.runId)}raw/`;
+      const files: Record<string, string> = {};
+      for (const { key } of (await this.env.FILES.list({ prefix })).objects) {
+        const name = key.slice(prefix.length);
+        // The median runs, axe, SEO, and the crawl. Not the single runs, the ranges, or the crawl's HTML report.
+        if (name !== "crawl.json" && !/(\.(axe|seo)|-(mobile|desktop)\.psi)\.json$/.test(name)) continue;
+        files[name] = await (await this.env.FILES.get(key))!.text();
+      }
+      const reply = await this.inContainer(stops, "standard-1", async (port) =>
+        (await post(port, "findings", { pages: [{ url: scan.url }], files })).json<Catalog | Failure>(),
+      );
+      if ("error" in reply) return reply;
+      await (await getAgentByName(this.env.SITE_AGENT, scan.siteId)).recordFindings(scan.runId, reply);
+      return null;
+    });
   }
 
   /** Ends the job, and waits until it can't write anything more. */
@@ -81,41 +111,6 @@ export class Measurer extends DurableObject<Env> {
     const job = stopped.then(() => work(stops));
     this.job = job;
     return job;
-  }
-
-  private async measure(stops: number, scan: Scan, device: Device): Promise<{ ranges: Ranges } | Failure> {
-    const agent = await getAgentByName(this.env.SITE_AGENT, scan.siteId);
-    let ranges: Ranges = {};
-    let runs = 0;
-    const failure = await this.stream(stops, "standard-3", "lab", { device, pages: [{ url: scan.url }] }, scan, async (event) => {
-      if ("early" in event) return agent.foundEarly(scan.runId, event.early);
-      if (event.file === `ranges-${device}.json`) ranges = JSON.parse(event.text) as Ranges;
-      if (/-r\d\.psi\.json$/.test(event.file)) await agent.landed(scan.runId, device, ++runs);
-    });
-    return failure ?? { ranges };
-  }
-
-  private async crawl(stops: number, scan: Scan): Promise<Failure | null> {
-    const failure = await this.stream(stops, "standard-1", "site", { pages: [{ url: scan.url }], sample_path: SAMPLE_PATH }, scan);
-    if (!failure) await (await getAgentByName(this.env.SITE_AGENT, scan.siteId)).landed(scan.runId, "site", 1);
-    return failure;
-  }
-
-  private async evaluate(stops: number, scan: Scan): Promise<Failure | null> {
-    const prefix = `${runPrefix(scan.siteId, scan.runId)}raw/`;
-    const files: Record<string, string> = {};
-    for (const { key } of (await this.env.FILES.list({ prefix })).objects) {
-      const name = key.slice(prefix.length);
-      // The median runs, axe, SEO, and the crawl. Not the single runs, the ranges, or the crawl's HTML report.
-      if (name !== "crawl.json" && !/(\.(axe|seo)|-(mobile|desktop)\.psi)\.json$/.test(name)) continue;
-      files[name] = await (await this.env.FILES.get(key))!.text();
-    }
-    const reply = await this.inContainer(stops, "standard-1", async (port) =>
-      (await post(port, "findings", { pages: [{ url: scan.url }], files })).json<Catalog | Failure>(),
-    );
-    if ("error" in reply) return reply;
-    await (await getAgentByName(this.env.SITE_AGENT, scan.siteId)).recordFindings(scan.runId, reply);
-    return null;
   }
 
   // Stores each file as it arrives. Null when the job finished.

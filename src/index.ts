@@ -16,6 +16,8 @@ const screenPattern = new URLPattern({ pathname: "/sites/:siteId" });
 const analysesPattern = new URLPattern({ pathname: "/api/sites/:siteId/analyses" });
 const agentPattern = new URLPattern({ pathname: "/agents/site-agent/:siteId" });
 
+const siteIdIn = (pattern: URLPattern, request: Request) => pattern.exec(request.url)?.pathname.groups.siteId;
+
 // /agents/site-agent/<siteId> is the only agent route, and only members reach it.
 async function guardAgent(request: Request, env: Env, siteId: string): Promise<Response | Request> {
   const denied = checkOrigin(request, env);
@@ -34,10 +36,9 @@ async function route(request: Request, env: Env): Promise<Response> {
   const { success } = await env.RATE_LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") ?? "unknown" });
   if (!success) return new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
 
-  const agentRoute = agentPattern.exec(request.url);
-  if (agentRoute) {
-    const siteId = agentRoute.pathname.groups.siteId!;
-    const guard = (req: Request) => guardAgent(req, env, siteId);
+  const agentId = siteIdIn(agentPattern, request);
+  if (agentId) {
+    const guard = (req: Request) => guardAgent(req, env, agentId);
     const routed = await routeAgentRequest(request, env, { onBeforeConnect: guard, onBeforeRequest: guard });
     return routed ?? new Response("Not found", { status: 404 });
   }
@@ -85,17 +86,15 @@ async function route(request: Request, env: Env): Promise<Response> {
     }
   }
 
-  const screen = screenPattern.exec(request.url);
-  if (screen && (request.method === "GET" || request.method === "HEAD")) {
-    const siteId = screen.pathname.groups.siteId!;
-    const member = await requireMember(request, env, siteId);
+  const screenId = siteIdIn(screenPattern, request);
+  if (screenId && (request.method === "GET" || request.method === "HEAD")) {
+    const member = await requireMember(request, env, screenId);
     // Signed out, or not a member: the home page says which.
-    return member instanceof Response ? redirect("/") : siteScreen(env, siteId);
+    return member instanceof Response ? redirect("/") : siteScreen(env, screenId);
   }
 
-  const site = sitePattern.exec(request.url);
-  if (site && request.method === "GET") {
-    const siteId = site.pathname.groups.siteId!;
+  const siteId = siteIdIn(sitePattern, request);
+  if (siteId && request.method === "GET") {
     const member = await requireMember(request, env, siteId);
     if (member instanceof Response) return member;
     const row = await env.DB.prepare("SELECT id, url, latest_run_at AS latestRunAt FROM sites WHERE id = ?")
@@ -105,12 +104,11 @@ async function route(request: Request, env: Env): Promise<Response> {
     return Response.json({ ...row, role: member.role, run: await agent.currentRun() });
   }
 
-  const analyses = analysesPattern.exec(request.url);
-  if (analyses && request.method === "POST") {
-    const siteId = analyses.pathname.groups.siteId!;
-    const member = await requireMember(request, env, siteId);
+  const analysesId = siteIdIn(analysesPattern, request);
+  if (analysesId && request.method === "POST") {
+    const member = await requireMember(request, env, analysesId);
     if (member instanceof Response) return member;
-    const agent = await getAgentByName(env.SITE_AGENT, siteId);
+    const agent = await getAgentByName(env.SITE_AGENT, analysesId);
     const result = await agent.startAnalysis("manual");
     if ("retryAfterSeconds" in result) {
       return new Response("Too many analyses", { status: 429, headers: { "Retry-After": String(result.retryAfterSeconds) } });

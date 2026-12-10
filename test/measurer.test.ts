@@ -1,6 +1,5 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import { events, type Measurer, measurer, runPrefix, type Scan } from "../src/measurer";
 import { SiteAgent } from "../src/site-agent";

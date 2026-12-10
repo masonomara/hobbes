@@ -207,7 +207,7 @@ export class SiteAgent extends Agent<Env, SiteState> {
     }
     // A retried step for an older run must not overwrite the live run's state or the D1 summary.
     if (this.state.run?.id !== runId) return;
-    this.updateRun(runId, current);
+    this.updateRun(runId, () => current);
     // Repeated on a step retry, so a failed D1 write is retried until it lands.
     if (status === "running") await this.env.DB.prepare("UPDATE sites SET scan_queued_at = NULL WHERE id = ?").bind(this.name).run();
     if (status === "failed") await this.recordLatestRun(current.finishedAt!);
@@ -223,13 +223,13 @@ export class SiteAgent extends Agent<Env, SiteState> {
   }
 
   recordScore(runId: string, score: LatestScore) {
-    this.updateRun(runId, { score });
+    this.updateRun(runId, () => ({ score }));
   }
 
-  private updateRun(runId: string, change: Partial<Run> | ((run: Run) => Partial<Run>)) {
+  private updateRun(runId: string, change: (run: Run) => Partial<Run>) {
     const { run } = this.state;
     if (run?.id !== runId) return;
-    this.setState({ run: { ...run, ...(typeof change === "function" ? change(run) : change) } });
+    this.setState({ run: { ...run, ...change(run) } });
   }
 
   /** Open findings per system, from the last complete scan. */
@@ -241,11 +241,11 @@ export class SiteAgent extends Agent<Env, SiteState> {
   // Called only from a durable Workflow step, with a complete run's catalog. A repeat writes the
   // same values again, so it's safe to repeat without a guard.
   async recordFindings(runId: string, catalog: Catalog) {
-    const run = this.sql<{ status: RunStatus; raw_prefix: string }>`
-      SELECT status, raw_prefix FROM analysis_runs WHERE id = ${runId}`[0];
+    const run = this.sql<{ status: RunStatus }>`
+      SELECT status FROM analysis_runs WHERE id = ${runId}`[0];
     if (!run) throw new Error(`Unknown run ${runId}`);
     if (run.status !== "running") throw new Error(`Run ${runId} is ${run.status}`);
-    const dir = run.raw_prefix.slice(0, -"raw/".length);
+    const dir = runPrefix(this.name, runId);
     await this.env.FILES.put(`${dir}findings.json`, JSON.stringify({ systems: catalog.systems, findings: catalog.findings }));
     await this.env.FILES.put(`${dir}02-evaluation.md`, catalog.markdown);
     const sql = this.ctx.storage.sql;

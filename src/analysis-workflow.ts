@@ -1,6 +1,6 @@
 import { AgentWorkflow, type AgentWorkflowEvent, type AgentWorkflowStep } from "agents/workflows";
 import { NonRetryableError } from "cloudflare:workflows";
-import { type Device, type Failure, JOBS, measurer, type Scan } from "./measurer";
+import { type Device, type Failure, type Job, JOBS, measurer, type Scan } from "./measurer";
 import type { SiteAgent } from "./site-agent";
 import { latestScore } from "./sites";
 
@@ -16,10 +16,12 @@ const MESSAGES: Record<Failure["error"], string> = {
 // A retry covers a container or a deploy that died. It measures everything again, so it gets one.
 const JOB = { retries: { limit: 1, delay: "10 seconds", backoff: "constant" }, timeout: "30 minutes" } as const;
 
-export class AnalysisWorkflow extends AgentWorkflow<SiteAgent, { runId: string; siteId: string }> {
-  async run(event: AgentWorkflowEvent<{ runId: string; siteId: string }>, step: AgentWorkflowStep) {
+type Params = { runId: string; siteId: string };
+
+export class AnalysisWorkflow extends AgentWorkflow<SiteAgent, Params> {
+  async run(event: AgentWorkflowEvent<Params>, step: AgentWorkflowStep) {
     const { runId, siteId } = event.payload;
-    const job = (name: (typeof JOBS)[number]) => measurer(this.env, runId, name);
+    const job = (name: Job) => measurer(this.env, runId, name);
     try {
       await step.do("start", () => this.agent.markRun(runId, "running"));
       const url = await step.do("resolve", JOB, async () => {
@@ -59,9 +61,9 @@ export class AnalysisWorkflow extends AgentWorkflow<SiteAgent, { runId: string; 
   }
 }
 
-function check<T>(result: T): Exclude<T, Failure> {
-  if (result && typeof result === "object" && "error" in result) {
-    const { error, message } = result as unknown as Failure;
+function check<T extends object | null>(result: T): Exclude<T, Failure> {
+  if (result && "error" in result) {
+    const { error, message } = result as Failure;
     console.warn(`Measurement ended with ${error}: ${message}`);
     throw new NonRetryableError(MESSAGES[error]);
   }

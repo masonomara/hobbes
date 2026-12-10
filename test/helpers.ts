@@ -3,6 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { vi } from "vitest";
 import { type Failure, Measurer } from "../src/measurer";
 import { hashToken, newToken, type Role } from "../src/auth";
+import type { Run } from "../src/site-agent";
 
 const now = () => new Date().toISOString();
 
@@ -40,8 +41,28 @@ export async function ownerOfNewSite() {
   return { siteId, cookie: user.cookie };
 }
 
+/** A run as the agent's state holds it: running, with nothing landed yet. */
+export const liveRun = (change: Partial<Run> = {}): Run => ({
+  id: "r", status: "running", startedAt: "t", finishedAt: null, error: null,
+  landed: { mobile: 0, desktop: 0, site: 0 }, score: null, early: [], ...change,
+});
+
+/** Adds a run to an agent's table directly, without a Workflow that could change it. */
+export function insertRun(
+  ctx: DurableObjectState,
+  { id, status, startedAt = "t", finishedAt = null, error = null }: Pick<Run, "id" | "status"> & Partial<Run>,
+) {
+  ctx.storage.sql.exec(
+    `INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at, finished_at, error)
+     VALUES (?, 'manual', ?, 'p/', ?, ?, ?)`,
+    id, status, startedAt, finishedAt, error,
+  );
+}
+
 export const get = (path: string, cookie?: string) =>
-  exports.default.fetch(new Request(`http://example.com${path}`, { headers: cookie ? { Cookie: cookie } : {} }));
+  exports.default.fetch(
+    new Request(`http://example.com${path}`, { redirect: "manual", headers: cookie ? { Cookie: cookie } : {} }),
+  );
 
 export const startRun = (siteId: string, cookie: string) =>
   exports.default.fetch(

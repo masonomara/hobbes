@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it } from "vitest";
 import type { Catalog, Finding, SiteAgent } from "../src/site-agent";
-import { seedSite } from "./helpers";
+import { insertRun, seedSite } from "./helpers";
 
 const finding = (key: string, title = key): Finding => ({
   key, displayId: "A11Y-1", domain: "A11Y", system: "Accessibility", title,
@@ -19,11 +19,7 @@ async function setup(runIds: string[]) {
   const siteId = await seedSite();
   const stub = await getAgentByName(env.SITE_AGENT, siteId);
   await runInDurableObject(stub, (_a: SiteAgent, ctx) => {
-    for (const id of runIds) {
-      ctx.storage.sql.exec(
-        `INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at)
-         VALUES (?, 'manual', 'running', ?, 't')`, id, `sites/${siteId}/runs/${id}/raw/`);
-    }
+    for (const id of runIds) insertRun(ctx, { id, status: "running" });
   });
   const record = (runId: string, c: Catalog) => runInDurableObject(stub, (a: SiteAgent) => a.recordFindings(runId, c));
   const rows = () =>
