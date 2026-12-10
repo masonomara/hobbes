@@ -58,12 +58,15 @@ type SiteRow = { id: string; url: string; role: Role; score: string | null; late
 function siteRow(site: SiteRow): Html {
   const name = site.url.replace("https://", "");
   // Adding a site starts its first scan, so a site with no finished run is still being scanned.
-  const score = site.score ? blendedScore(JSON.parse(site.score) as LatestScore) : site.latestRunAt ? "Scan failed" : "Scanning";
+  const score =
+    site.removedAt ? "Removal didn’t finish"
+    : site.score ? `${blendedScore(JSON.parse(site.score) as LatestScore)} out of 100`
+    : site.latestRunAt ? "Scan failed" : "Scanning";
   // Nobody can watch a site whose removal hasn't finished.
   const live = site.removedAt ? "" : html` data-live="${site.id}"`;
   const remove = html`<button type="button" class="quiet" popovertarget="remove-${site.id}" aria-label="Remove ${name}">Remove</button>
 <dialog popover id="remove-${site.id}" aria-labelledby="remove-${site.id}-title"><h2 id="remove-${site.id}-title">Remove ${name} and its results?</h2>
-<form method="post" action="/sites/remove"><input type="hidden" name="site" value="${site.id}"><button>Remove</button></form></dialog>`;
+<form method="post" action="/sites/remove"><input type="hidden" name="site" value="${site.id}"><button data-busy="Removing">Remove</button></form></dialog>`;
   return html`<tr><th scope="row"><a href="/sites/${site.id}">${name}</a></th><td id="score-${site.id}"${live}>${score}</td><td>${site.role === "owner" ? remove : ""}</td></tr>`;
 }
 
@@ -80,7 +83,7 @@ export async function sitesScreen(env: Env, user: User, failed?: { url: string; 
 <main>
 <form class="add" method="post" action="/sites">
 <input name="url" value="${failed?.url ?? ""}" aria-label="Website" placeholder="yourstore.com" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="2048" required autofocus>
-<button>Add site</button>
+<button data-busy="Adding">Add site</button>
 </form>
 ${errorText(failed?.error)}
 ${results.length ? html`<table><thead><tr><th scope="col">Site</th><th scope="col">Score</th><td></td></tr></thead><tbody>${results.map(siteRow)}</tbody></table>` : ""}
@@ -140,10 +143,17 @@ export async function addSite(request: Request, env: Env, user: User): Promise<R
 
 const RUNS = 5;
 
-function progress(label: string, value: number | null, max: number): Html {
-  const bar = value === null ? html`<progress aria-label="${label}"></progress>` : html`<progress aria-label="${label}" value="${value}" max="${max}"></progress>`;
-  return html`<li><span>${label}</span>${bar}</li>`;
+function tests(device: string, done: number): Html {
+  return html`<li><span>${device} tests</span><progress aria-label="${device} tests" value="${done}" max="${RUNS}"></progress><span>${done} of ${RUNS} done</span></li>`;
 }
+
+// The crawl doesn't say how far along it is.
+function crawl(done: boolean): Html {
+  const bar = done ? html`<progress aria-label="Page crawl" value="1" max="1"></progress>` : html`<progress aria-label="Page crawl"></progress>`;
+  return html`<li><span>Page crawl</span>${bar}<span>${done ? "Done" : "In progress"}</span></li>`;
+}
+
+const when = (iso: string) => `${new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC`;
 
 // One site: its scan while it runs, then its score and what was found.
 export async function siteScreen(env: Env, siteId: string, error?: string): Promise<Response> {
@@ -162,19 +172,26 @@ export async function siteScreen(env: Env, siteId: string, error?: string): Prom
   // A scan with room to run starts in about a second, so only a longer wait is shown as a line.
   const waiting = run?.status === "queued" && Date.now() - Date.parse(run.startedAt) > 5_000;
   const status =
-    run?.status === "failed" ? (run.error ?? "")
-    : waiting ? `Number ${site!.place} in line`
-    : score ? blendedScore(score)
-    // No run and no score: the first scan never reached the agent.
-    : active ? "Scanning" : "Scan failed";
+    run?.status === "failed" ? `Scan failed. ${run.error}`
+    : waiting ? `Waiting to scan. Number ${site!.place} in line.`
+    : active ? "Scanning"
+    : run ? `Scan finished ${when(run.finishedAt!)}`
+    // The first scan never reached the agent.
+    : "Scan failed. It didn’t start.";
+  const heading =
+    active ? "Issues found so far"
+    : run?.status === "complete" ? "Issues found"
+    : "Issues from the last finished scan";
   return page(html`<header><a href="/">Sites</a></header>
 <main>
 <h1>${site!.url.replace("https://", "")}</h1>
-<div id="status" role="status" data-live="${siteId}"><p class="${typeof status === "number" ? "score" : "score text"}">${status}</p></div>
+<div id="status" role="status" data-live="${siteId}"><p class="state">${status}</p>
+${score && run?.status !== "failed" ? html`<h2>Score</h2><p class="score">${blendedScore(score)}<span> out of 100</span></p>` : ""}</div>
 <div id="scan" data-live="${siteId}"${run?.status === "queued" ? html` data-queued` : ""}>
-${run?.status === "running" ? html`<ul class="rows">${[progress("Mobile", run.landed.mobile, RUNS), progress("Desktop", run.landed.desktop, RUNS), progress("All pages", run.landed.site || null, 1)]}</ul>` : ""}
-${systems.length ? html`<ul class="rows">${systems.map((s) => html`<li><span>${s.system}</span><span>${s.count}</span></li>`)}</ul>` : ""}
-${active ? "" : html`<form method="post" action="/sites/scan"><input type="hidden" name="site" value="${siteId}"><button>Scan again</button></form>`}
+${run?.status === "running" ? html`<ul class="rows">${[tests("Mobile", run.landed.mobile), tests("Desktop", run.landed.desktop), crawl(run.landed.site > 0)]}</ul>` : ""}
+${systems.length ? html`<h2>${heading}</h2><ul class="rows">${systems.map((s) => html`<li><span>${s.system}</span><span>${s.count} ${s.count === 1 ? "issue" : "issues"}</span></li>`)}</ul>` : ""}
+${run?.status === "complete" && !systems.length ? html`<h2>No automated failures found</h2>` : ""}
+${active ? "" : html`<form method="post" action="/sites/scan"><input type="hidden" name="site" value="${siteId}"><button data-busy="Starting">Scan again</button></form>`}
 </div>
 ${errorText(error)}
 </main>

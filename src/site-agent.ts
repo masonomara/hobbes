@@ -182,7 +182,7 @@ export class SiteAgent extends Agent<Env, SiteState> {
       // No Workflow exists to finish this run, so fail it here or it would block the site.
       // The raw error may carry internal detail, so members get a fixed message and the log gets the rest.
       console.error(`Analysis run ${id} couldn't start:`, error);
-      await this.markRun(id, "failed", "The analysis couldn't start");
+      await this.markRun(id, "failed", "The scan couldn't start.");
       throw error;
     }
     return { runId: id, started: true };

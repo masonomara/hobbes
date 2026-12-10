@@ -164,7 +164,7 @@ describe("scans", () => {
     await env.DB.prepare("UPDATE sites SET latest_score_json = ? WHERE id = ?").bind(score, site.id).run();
     const text = await screenText(user);
     expect(text).toContain(`<a href="/sites/${site.id}">scanned.com</a>`);
-    expect(text).toContain(`<td id="score-${site.id}" data-live="${site.id}">73</td>`);
+    expect(text).toContain(`<td id="score-${site.id}" data-live="${site.id}">73 out of 100</td>`);
     expect(text).not.toContain("Scan failed");
   });
 });
@@ -183,6 +183,7 @@ async function setRun(siteId: string, run: Partial<Run>) {
 }
 const siteText = async (siteId: string, cookie: string) => (await get(`/sites/${siteId}`, cookie)).text();
 const SCORE = { performance: 40, accessibility: 90, seo: 100, bestPractices: 80 };   // blends to 73
+const SCORED = '<h2>Score</h2><p class="score">73<span> out of 100</span></p>';
 const LONG_AGO = "2020-01-01T00:00:00.000Z";
 
 describe("the queue", () => {
@@ -215,7 +216,7 @@ describe("the site screen", () => {
     const { siteId, cookie } = await ownerOfNewSite();
     await setRun(siteId, { status: "queued" });
     const text = await siteText(siteId, cookie);
-    expect(text).toContain('<p class="score text">Scanning</p>');
+    expect(text).toContain('<p class="state">Scanning</p>');
     expect(text).toContain(" data-queued>");
     expect(text).not.toContain("in line");
     expect(text).not.toContain("<progress");
@@ -228,14 +229,17 @@ describe("the site screen", () => {
     await setRun(siteId, { landed: { mobile: 2, desktop: 0, site: 0 }, early });
     const text = await siteText(siteId, cookie);
     expect(text).toContain("Scanning");
-    expect(text).toContain('<progress aria-label="Mobile" value="2" max="5"></progress>');
-    expect(text).toContain('<progress aria-label="Desktop" value="0" max="5"></progress>');
-    expect(text).toContain('<progress aria-label="All pages"></progress>');
-    expect(text).toContain("<li><span>Images</span><span>2</span></li><li><span>CSS</span><span>1</span></li>");
+    expect(text).toContain('<progress aria-label="Mobile tests" value="2" max="5"></progress><span>2 of 5 done</span>');
+    expect(text).toContain('<progress aria-label="Desktop tests" value="0" max="5"></progress><span>0 of 5 done</span>');
+    expect(text).toContain('<progress aria-label="Page crawl"></progress><span>In progress</span>');
+    expect(text).toContain("<h2>Issues found so far</h2>");
+    expect(text).toContain("<li><span>Images</span><span>2 issues</span></li><li><span>CSS</span><span>1 issue</span></li>");
     expect(text).not.toContain("Scan again");
 
     await setRun(siteId, { landed: { mobile: 5, desktop: 5, site: 0 }, score: SCORE });
-    expect(await siteText(siteId, cookie)).toContain('<p class="score">73</p>');
+    const scored = await siteText(siteId, cookie);
+    expect(scored).toContain(SCORED);
+    expect(scored).toContain('<p class="state">Scanning</p>');
   });
 
   it("shows the saved score, or the failure's reason, with the last findings and Scan again", async () => {
@@ -247,16 +251,26 @@ describe("the site screen", () => {
       }
     });
     await env.DB.prepare("UPDATE sites SET latest_score_json = ? WHERE id = ?").bind(JSON.stringify(SCORE), siteId).run();
-    for (const [run, status] of [
-      [{ status: "complete" }, '<p class="score">73</p>'],
-      [{ status: "failed", error: "This site blocked the scan." }, '<p class="score text">This site blocked the scan.</p>'],
+    const finishedAt = "2026-12-10T06:01:41.402Z";
+    for (const [run, ...shown] of [
+      [{ status: "complete", finishedAt }, SCORED, "Scan finished Dec 10, 2026, 6:01", "<h2>Issues found</h2>"],
+      [
+        { status: "failed", finishedAt, error: "This site blocked the scan." },
+        "Scan failed. This site blocked the scan.", "<h2>Issues from the last finished scan</h2>",
+      ],
     ] as const) {
       await setRun(siteId, run);
       const text = await siteText(siteId, cookie);
-      expect(text).toContain(status);
-      expect(text).toContain("<li><span>Images</span><span>2</span></li>");
+      for (const part of shown) expect(text).toContain(part);
+      expect(text).toContain("<li><span>Images</span><span>2 issues</span></li>");
       expect(text).toContain("Scan again");
     }
+  });
+
+  it("says so when a finished scan found nothing", async () => {
+    const { siteId, cookie } = await ownerOfNewSite();
+    await setRun(siteId, { status: "complete", finishedAt: LONG_AGO });
+    expect(await siteText(siteId, cookie)).toContain("No automated failures found");
   });
 
   it("says Scan failed when the first scan never reached the agent", async () => {
@@ -404,6 +418,7 @@ describe("removal", () => {
     await expect(remove(owner, site.id)).rejects.toThrow("agent down");
     failing.mockRestore();
     expect(await listed(owner)).toBe(true);
+    expect(await screenText(owner)).toContain("Removal didn’t finish");
     expect(await listed(member)).toBe(false);
     for (const user of [owner, member]) expect((await connect(site.id, user.cookie)).status).toBe(404);
 

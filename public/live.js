@@ -9,8 +9,11 @@ let retry;
 // Opening a page cancels a form that is still being sent. Removing a site closes this page's own
 // socket before the answer is back, so once a form is sent, only its answer moves the page.
 let sending = false;
-addEventListener("submit", () => {
+addEventListener("submit", ({ submitter }) => {
   sending = true;
+  // A second click would cancel the first one's request.
+  submitter.disabled = true;
+  if (submitter.dataset.busy) submitter.textContent = submitter.dataset.busy;
 });
 function leave() {
   if (!sending) location.assign(page);

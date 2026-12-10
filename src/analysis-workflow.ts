@@ -45,7 +45,7 @@ export class AnalysisWorkflow extends AgentWorkflow<SiteAgent, { runId: string; 
       // runtime prefixes). Anything else may carry internal detail, so it stays in the logs.
       const ours = raw.match(/^NonRetryableError: (.*)$/s);
       if (!ours) console.error(`Analysis run ${runId} failed:`, error);
-      const message = ours ? ours[1]! : "The analysis failed";
+      const message = ours ? ours[1]! : "Something went wrong on our side.";
       try {
         await step.do("fail", () => this.agent.markRun(runId, "failed", message));
       } catch (failError) {

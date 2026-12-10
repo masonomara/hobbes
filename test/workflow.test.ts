@@ -63,7 +63,7 @@ describe("failure messages", () => {
     await instance!.waitForStatus("errored");
 
     const site = await getSite(siteId, cookie);
-    expect(site.run).toMatchObject({ status: "failed", error: "The analysis failed" });
+    expect(site.run).toMatchObject({ status: "failed", error: "Something went wrong on our side." });
   });
 });
 
