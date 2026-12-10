@@ -46,7 +46,7 @@ The refactor in `c46bbd1` didn't cause this. The server has replied before relea
 
     Tried on a copy: 0 failures in 150 runs, alternating with the 8 in 150 above. Every `Http` test also passes with the folder removal slowed by 0.05, 0.6, and 2 s.
 
-    - [ ] Files: `measure/server.py`, `measure/tests/test_server.py`. Check: a new test that slows `server.shutil.rmtree` by 0.2 s and sends a second job right after a `/resolve` reply. It gets `409` every time today and `200` with the fix. Then remove the wait at `test_server.py:255`, so that test checks the lock too.
+    - [x] Files: `measure/server.py`, `measure/tests/test_server.py`. Check: a new test that slows `server.shutil.rmtree` by 0.2 s and sends a second job right after a `/resolve` reply. It gets `409` every time today and `200` with the fix. Then remove the wait at `test_server.py:255`, so that test checks the lock too.
 
 ## Paths that can't cause it, or need no fix
 
@@ -58,4 +58,10 @@ The refactor in `c46bbd1` didn't cause this. The server has replied before relea
 ## Suspected, unconfirmed
 
 1. **Unconfirmed: the hang-up test could get `409` on a stalled machine.** `measure/tests/test_server.py:246`. It waits up to 10 s for the lock, then sends the next job either way. `stop()` gives a job 10 s to exit before it kills it (`server.py:259`), so a job that ignores the first signal would still hold the lock. The fake job exits at once, and I never saw this fail. The fix above doesn't change it.
+
+    - [ ] Files: `measure/tests/test_server.py`. Check: the hang-up test, with a fake job that ignores the first signal.
+    - **Question:** should I fix this? I left it out, because `01-goal.md` says of the bug path: "Unconfirmed causes are left out of the fix." The fix would be a wait longer than the 10 s `stop()` can take.
 2. **Unconfirmed: `watch_caller` can signal the wrong processes.** `measure/server.py:250`. This can't cause the `409`, but it's in the same flow. The caller closes its connection after a normal reply, the watcher takes that for a hang-up, and it calls `stop()` on a job that has already exited. That happened on 50 of 50 `/resolve` jobs (confirmed). It's harmless unless the system has already given the dead job's process group ID to something else, which I didn't see and is very unlikely within milliseconds. Possible fix: check `proc.poll()` again before calling `stop()`.
+
+    - [ ] Files: `measure/server.py`, `measure/tests/test_server.py`. Check: a new test that `stop()` isn't called after a normal `/resolve` reply.
+    - **Question:** should I fix this? I left it out for the same reason. The extra `stop()` call is confirmed, but harm from it isn't.

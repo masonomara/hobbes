@@ -157,19 +157,24 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(409, "A job is already running")
         run = Path(tempfile.mkdtemp(prefix="hobbes-"))
         mode = self.path.lstrip("/")
+        reply = None
         try:
             (run / "hobbes.toml").write_text(toml)
             if mode in ("findings", "resolve"):
-                return self.run_once(run, mode, files)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/x-ndjson")
-            self.send_header("Connection", "close")
-            self.end_headers()
-            self.close_connection = True
-            self.run_job(run, mode, args)
+                reply = self.run_once(run, mode, files)
+            else:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.close_connection = True
+                self.run_job(run, mode, args)
         finally:
             shutil.rmtree(run, ignore_errors=True)
             busy.release()
+        # Only now: the caller may send its next job as soon as it has the reply.
+        if reply:
+            self.reply(*reply, "application/json")
 
     def start_job(self, run, mode, *args):
         """job.py on run/, watched for the caller hanging up. Returns (proc, gone)."""
@@ -182,7 +187,8 @@ class Handler(BaseHTTPRequestHandler):
         return proc, gone
 
     def run_once(self, run, mode, files):
-        """A job with one JSON reply, read from <run>/<mode>.json."""
+        """A job with one JSON reply, read from <run>/<mode>.json. Returns (status, text), or
+        None when the caller has gone."""
         (run / "raw").mkdir()
         for name, text in files.items():
             (run / "raw" / name).write_text(text)
@@ -193,18 +199,18 @@ class Handler(BaseHTTPRequestHandler):
             stop(proc)
             proc.communicate()
             failure = {"error": "timeout", "message": f"{mode} took over {FINDINGS_TIMEOUT} s"}
-            return self.reply(422, json.dumps(failure), "application/json")
+            return 422, json.dumps(failure)
         if gone.is_set():
-            return
+            return None
         out = run / f"{mode}.json"
         if proc.returncode == 0 and out.exists():
-            return self.reply(200, out.read_text(), "application/json")
+            return 200, out.read_text()
         failure = {"error": "failed", "message": f"{mode} failed"}
         try:
             failure = json.loads(stdout.strip().splitlines()[-1])
         except (IndexError, ValueError):
             pass
-        self.reply(422, json.dumps(failure), "application/json")
+        return 422, json.dumps(failure)
 
     def run_job(self, run, mode, args):
         proc, gone = self.start_job(run, mode, *args)

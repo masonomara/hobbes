@@ -206,6 +206,17 @@ class Http(TmpDir):
         status, text = self.post("/resolve", labeled({}, "private"))
         self.assertEqual((status, json.loads(text)["error"]), (422, "address"))
 
+    def test_the_lock_is_free_once_a_resolve_reply_arrives(self):
+        rmtree = server.shutil.rmtree
+
+        def slow_rmtree(*args, **kwargs):
+            time.sleep(0.2)
+            rmtree(*args, **kwargs)
+
+        with mock.patch.object(server.shutil, "rmtree", slow_rmtree):
+            self.assertEqual(self.post("/resolve", {"pages": LAB_BODY["pages"]})[0], 200)
+            self.assertEqual(self.post("/resolve", {"pages": LAB_BODY["pages"]})[0], 200)
+
     def test_every_reply_says_the_connection_closes(self):
         for method, path, body in (("GET", "/health", None), ("POST", "/lab", {}), ("POST", "/lab", LAB_BODY),
                                    ("POST", "/findings", FINDINGS_BODY), ("POST", "/nope", {})):
@@ -252,7 +263,6 @@ class Http(TmpDir):
             status, text = self.post("/findings", labeled(FINDINGS_BODY, "slow"))
         self.assertEqual(status, 422)
         self.assertEqual(json.loads(text)["error"], "timeout")
-        wait_for(lambda: not server.busy.locked())
         self.assertEqual(self.post("/findings", FINDINGS_BODY)[0], 200)
 
 
