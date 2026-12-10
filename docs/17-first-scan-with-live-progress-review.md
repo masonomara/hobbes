@@ -86,7 +86,7 @@ refer to Workers - Errors and Exceptions and check Workers Logs for hobbes.app.
 Cloudflare Ray ID: a679ed07b903c9ad • Your IP: Click to reveal • Performance & security by Cloudflare
 ```
     - Cause: the agent's removal ends with the SDK's `destroy()`, which aborts the agent. The abort can reach the Worker before the reply does, as an error named `destroyed` ([cloudflare/agents #2700](https://github.com/cloudflare/agents/issues/2700)). `removeSite` throws it, so the memberships are never deleted and the site stays listed. The live database fits: both sites removed since the last deploy still have their membership.
-    - [ ] Files: `src/sites.ts`, `test/sites.test.ts`. Check: new test: an agent that aborts as it's destroyed still leaves the site gone from the Owner's list.
+    - [x] Files: `src/sites.ts`, `test/sites.test.ts`. Check: new test: an agent that aborts as it's destroyed still leaves the site gone from the Owner's list.
 
 13. The remove site button jsut isnt working, once I press continue on the modal nothing happens
     - Cause: removal closes the page's own socket with 4004, and `public/live.js` answers by opening `/`, which cancels the form that is still being sent (confirmed in Chrome with a 2-second answer: `POST /sites/remove` ends in `net::ERR_ABORTED`). A canceled request can stop the removal partway, and the page comes back with the site still listed. Item 12 also leaves it listed.

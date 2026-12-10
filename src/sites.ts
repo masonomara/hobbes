@@ -206,7 +206,12 @@ export async function removeSite(request: Request, env: Env, user: User): Promis
     .bind(new Date().toISOString(), id, user.id)
     .run();
   if (marked.meta.changes) {
-    await (await getAgentByName(env.SITE_AGENT, id)).remove();
+    try {
+      await (await getAgentByName(env.SITE_AGENT, id)).remove();
+    } catch (error) {
+      // The agent aborts itself once its storage is gone, and that can get here before its reply does.
+      if (!(error instanceof Error && error.message === "destroyed")) throw error;
+    }
     await env.DB.prepare("DELETE FROM memberships WHERE site_id = ?").bind(id).run();
   }
   return redirect("/");

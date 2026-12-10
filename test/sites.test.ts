@@ -417,6 +417,20 @@ describe("removal", () => {
     expect(await tablesOf(site.id)).not.toContain("analysis_runs");
   });
 
+  it("finishes when the agent's own destruction cuts off its reply", async () => {
+    const { owner, site } = await sharedSite("cut-off.com");
+    const destroy = SiteAgent.prototype.destroy;
+    const cutOff = vi.spyOn(SiteAgent.prototype, "destroy").mockImplementationOnce(async function (this: SiteAgent) {
+      await destroy.call(this);
+      this["ctx"].abort("destroyed");
+    });
+    const res = await remove(owner, site.id);
+    cutOff.mockRestore();
+    expect(res.status).toBe(303);
+    expect(await sitesOf(owner.id)).toEqual([]);
+    expect(await tablesOf(site.id)).not.toContain("analysis_runs");
+  });
+
   it("stops a running scan, so nothing wakes the removed agent and recreates its tables", async () => {
     const user = await newUser();
     const markRun = vi.spyOn(SiteAgent.prototype, "markRun");
