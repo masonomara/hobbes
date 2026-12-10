@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import { events, type Measurer, measurer, runPrefix, type Scan } from "../src/measurer";
+import { SiteAgent } from "../src/site-agent";
 import { ownerOfNewSite } from "./helpers";
 
 const line = (event: object) => `${JSON.stringify(event)}\n`;
@@ -92,5 +93,38 @@ describe("a lab job", () => {
     });
     expect(result).toBe("Stopped before the container started");
     expect(log.some((l) => l.startsWith("start"))).toBe(false);
+  });
+
+  it.each([
+    ["lab", (m: Measurer, s: Scan) => m.lab(s, "mobile")],
+    ["findings", (m: Measurer, s: Scan) => m.findings(s)],
+  ] as const)("never starts a container when %s is stopped as it begins", async (_name, start) => {
+    const { result, log } = await scanOf(() => new Response("{}"), async (m, s) => {
+      const job = start(m, s).catch((e: Error) => e.message);
+      await m.stop();
+      return job;
+    });
+    expect(result).toBe("Stopped before the container started");
+    expect(log.some((l) => l.startsWith("start"))).toBe(false);
+  });
+});
+
+describe("a findings job", () => {
+  it("is still running for stop() until the agent has recorded the catalog", async () => {
+    let recorded = false;
+    const record = vi.spyOn(SiteAgent.prototype, "recordFindings").mockImplementation(async () => {
+      await scheduler.wait(50);
+      recorded = true;
+    });
+    const { result } = await scanOf(() => Response.json({ systems: [], findings: [], markdown: "" }), async (m, s) => {
+      const job = m.findings(s);
+      await vi.waitFor(() => expect(record).toHaveBeenCalled(), { interval: 1 });
+      await m.stop();
+      const before = recorded;
+      await job;
+      return before;
+    });
+    record.mockRestore();
+    expect(result).toBe(true);
   });
 });

@@ -24,7 +24,7 @@ Diff review of branch `phase-1-url-scan/first-scan-with-live-progress` against `
     - **After:** `findings` calls `recordFindings` (`:84`) and `site` calls `landed` (`:67`) once the container is gone, so `stop()` doesn't wait for them. `recordFindings` writes two files to R2, and either call can wake the deleted agent, which creates its tables again (from reading).
 
     Each gap is short, about a second at most, so this is rare.
-    - [ ] Files: `src/measurer.ts`, `test/measurer.test.ts`. Check: new tests: `stop()` called right after `findings()` or `lab()` means no container ever starts, and `stop()` doesn't return before `recordFindings` has.
+    - [x] Files: `src/measurer.ts`, `test/measurer.test.ts`. Check: new tests: `stop()` called right after `findings()` or `lab()` means no container ever starts, and `stop()` doesn't return before `recordFindings` has.
 
 3. **A page that has lost access reconnects every 3 seconds forever.** `public/live.js:41`. The script leaves the page only on close codes 4001 and 4004, which the agent sends on an open socket. If the connection was already down, the server refuses the new one with 401 (signed out) or 404 (removed), and the browser reports that as an ordinary dropped connection. The script never stops trying (confirmed), and the page keeps showing its old state.
     - It happens when a laptop wakes after its session expired, and on the Sites screen for a site whose removal failed partway, because the Owner still sees that row (confirmed: listed, and its socket gets 404).

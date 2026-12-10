@@ -46,15 +46,48 @@ export class Measurer extends DurableObject<Env> {
   private job: Promise<unknown> | undefined;
   private stops = 0;
 
-  async resolve(url: string): Promise<{ url: string } | Failure> {
-    return this.inContainer("basic", async (port) => (await post(port, "resolve", { pages: [{ url }] })).json());
+  resolve(url: string): Promise<{ url: string } | Failure> {
+    return this.only((stops) =>
+      this.inContainer(stops, "basic", async (port) => (await post(port, "resolve", { pages: [{ url }] })).json()),
+    );
   }
 
-  async lab(scan: Scan, device: Device): Promise<{ ranges: Ranges } | Failure> {
+  lab(scan: Scan, device: Device): Promise<{ ranges: Ranges } | Failure> {
+    return this.only((stops) => this.measure(stops, scan, device));
+  }
+
+  site(scan: Scan): Promise<Failure | null> {
+    return this.only((stops) => this.crawl(stops, scan));
+  }
+
+  findings(scan: Scan): Promise<Failure | null> {
+    return this.only((stops) => this.evaluate(stops, scan));
+  }
+
+  /** Ends the job, and waits until it can't write anything more. */
+  async stop() {
+    const { job } = this;
+    this.stops++;
+    if (this.ctx.container?.running) await this.ctx.container.destroy();
+    await job?.catch(() => {});
+  }
+
+  // Runs one job at a time. It counts as running from this call to its last write, so `stop` can't
+  // miss what it does before its container starts or after it ends.
+  private only<T>(work: (stops: number) => Promise<T>): Promise<T> {
+    // A retried step can find its last attempt still running.
+    const stopped = this.stop();
+    const { stops } = this;
+    const job = stopped.then(() => work(stops));
+    this.job = job;
+    return job;
+  }
+
+  private async measure(stops: number, scan: Scan, device: Device): Promise<{ ranges: Ranges } | Failure> {
     const agent = await getAgentByName(this.env.SITE_AGENT, scan.siteId);
     let ranges: Ranges = {};
     let runs = 0;
-    const failure = await this.stream("standard-3", "lab", { device, pages: [{ url: scan.url }] }, scan, async (event) => {
+    const failure = await this.stream(stops, "standard-3", "lab", { device, pages: [{ url: scan.url }] }, scan, async (event) => {
       if ("early" in event) return agent.foundEarly(scan.runId, event.early);
       if (event.file === `ranges-${device}.json`) ranges = JSON.parse(event.text) as Ranges;
       if (/-r\d\.psi\.json$/.test(event.file)) await agent.landed(scan.runId, device, ++runs);
@@ -62,13 +95,13 @@ export class Measurer extends DurableObject<Env> {
     return failure ?? { ranges };
   }
 
-  async site(scan: Scan): Promise<Failure | null> {
-    const failure = await this.stream("standard-1", "site", { pages: [{ url: scan.url }], sample_path: SAMPLE_PATH }, scan);
+  private async crawl(stops: number, scan: Scan): Promise<Failure | null> {
+    const failure = await this.stream(stops, "standard-1", "site", { pages: [{ url: scan.url }], sample_path: SAMPLE_PATH }, scan);
     if (!failure) await (await getAgentByName(this.env.SITE_AGENT, scan.siteId)).landed(scan.runId, "site", 1);
     return failure;
   }
 
-  async findings(scan: Scan): Promise<Failure | null> {
+  private async evaluate(stops: number, scan: Scan): Promise<Failure | null> {
     const prefix = `${runPrefix(scan.siteId, scan.runId)}raw/`;
     const files: Record<string, string> = {};
     for (const { key } of (await this.env.FILES.list({ prefix })).objects) {
@@ -77,7 +110,7 @@ export class Measurer extends DurableObject<Env> {
       if (name !== "crawl.json" && !/(\.(axe|seo)|-(mobile|desktop)\.psi)\.json$/.test(name)) continue;
       files[name] = await (await this.env.FILES.get(key))!.text();
     }
-    const reply = await this.inContainer("standard-1", async (port) =>
+    const reply = await this.inContainer(stops, "standard-1", async (port) =>
       (await post(port, "findings", { pages: [{ url: scan.url }], files })).json<Catalog | Failure>(),
     );
     if ("error" in reply) return reply;
@@ -85,15 +118,9 @@ export class Measurer extends DurableObject<Env> {
     return null;
   }
 
-  /** Ends the job, and waits until it can't write anything more. */
-  async stop() {
-    this.stops++;
-    if (this.ctx.container?.running) await this.ctx.container.destroy();
-    await this.job?.catch(() => {});
-  }
-
   // Stores each file as it arrives. Null when the job finished.
   private async stream(
+    stops: number,
     instance: "standard-1" | "standard-3",
     path: "lab" | "site",
     body: object,
@@ -101,7 +128,7 @@ export class Measurer extends DurableObject<Env> {
     on?: (event: Extract<Event, { file: string } | { early: unknown }>) => Promise<void>,
   ): Promise<Failure | null> {
     const dir = runPrefix(scan.siteId, scan.runId);
-    return this.inContainer(instance, async (port) => {
+    return this.inContainer(stops, instance, async (port) => {
       for await (const event of events((await post(port, path, body)).body!)) {
         if ("error" in event) return event;
         if ("done" in event) {
@@ -115,26 +142,22 @@ export class Measurer extends DurableObject<Env> {
     });
   }
 
-  private async inContainer<T>(instance: "basic" | "standard-1" | "standard-3", use: (port: Fetcher) => Promise<T>): Promise<T> {
+  private async inContainer<T>(
+    stops: number,
+    instance: "basic" | "standard-1" | "standard-3",
+    use: (port: Fetcher) => Promise<T>,
+  ): Promise<T> {
     const container = this.ctx.container!;
-    // A retried step can find its last attempt still running.
-    await this.stop();
-    const { stops } = this;
-    const run = async () => {
-      for (const range of PRIVATE_RANGES) await container.interceptOutboundHttp(range, this.ctx.exports.DenyPrivate);
-      if (this.stops !== stops) throw new Error("Stopped before the container started");
-      container.start({ image: container.images.measure!, instance, enableInternet: true });
-      try {
-        const port = container.getTcpPort(8080);
-        await ready(port);
-        return await use(port);
-      } finally {
-        await container.destroy();
-      }
-    };
-    const job = run();
-    this.job = job;
-    return job;
+    for (const range of PRIVATE_RANGES) await container.interceptOutboundHttp(range, this.ctx.exports.DenyPrivate);
+    if (this.stops !== stops) throw new Error("Stopped before the container started");
+    container.start({ image: container.images.measure!, instance, enableInternet: true });
+    try {
+      const port = container.getTcpPort(8080);
+      await ready(port);
+      return await use(port);
+    } finally {
+      await container.destroy();
+    }
   }
 }
 
