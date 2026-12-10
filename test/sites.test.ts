@@ -305,6 +305,19 @@ describe("Scan again", () => {
     expect(await triggers(siteId)).toEqual(["manual"]);
   });
 
+  it("turns the row on the Sites screen from Scan failed to Scanning", async () => {
+    const { siteId, cookie } = await ownerOfNewSite();
+    await env.DB.prepare("UPDATE sites SET latest_run_at = 't' WHERE id = ?").bind(siteId).run();
+    const row = async () => (await get("/", cookie)).text();
+    expect(await row()).toContain("Scan failed");
+    const started = vi.spyOn(SiteAgent.prototype, "runWorkflow").mockResolvedValueOnce("id");
+    await scan(siteId, cookie);
+    started.mockRestore();
+    const text = await row();
+    expect(text).toContain("Scanning");
+    expect(text).not.toContain("Scan failed");
+  });
+
   it("shows a message and starts nothing at the daily limit", async () => {
     const { siteId, cookie } = await ownerOfNewSite();
     await runInDurableObject(await getAgentByName(env.SITE_AGENT, siteId), (_a: SiteAgent, ctx) => {

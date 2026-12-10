@@ -175,7 +175,8 @@ export class SiteAgent extends Agent<Env, SiteState> {
       },
     });
     try {
-      await this.env.DB.prepare("UPDATE sites SET scan_queued_at = ? WHERE id = ?").bind(startedAt, this.name).run();
+      // latest_run_at stays empty until this run ends, so the Sites screen doesn't show the last one's failure.
+      await this.env.DB.prepare("UPDATE sites SET scan_queued_at = ?, latest_run_at = NULL WHERE id = ?").bind(startedAt, this.name).run();
       await this.runWorkflow("ANALYSIS_WORKFLOW", { runId: id, siteId: this.name }, { id });
     } catch (error) {
       // No Workflow exists to finish this run, so fail it here or it would block the site.

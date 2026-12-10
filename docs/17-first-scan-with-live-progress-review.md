@@ -17,7 +17,7 @@ Diff review of branch `phase-1-url-scan/first-scan-with-live-progress` against `
 ### Bugs
 
 1. **The Sites screen says "Scan failed" while a new scan is running.** `src/sites.ts:61`. If a site's first scan failed and you click **Scan again**, its own screen says "Scanning", but its row on the Sites screen says "Scan failed" until the new scan ends (confirmed). The row only looks at `latest_run_at`, which the failed scan set. This couldn't happen before, because there was no way to scan again from a screen.
-    - [ ] Files: `src/sites.ts`, possibly `src/site-agent.ts`, and `test/sites.test.ts`. Check: new test: a site with a failed scan and a running one shows "Scanning" on the Sites screen.
+    - [x] Files: `src/sites.ts`, possibly `src/site-agent.ts`, and `test/sites.test.ts`. Check: new test: a site with a failed scan and a running one shows "Scanning" on the Sites screen.
 
 2. **Removing a site can miss a job that is just starting or just ending.** `src/measurer.ts:89` (`stop`), called from `src/site-agent.ts:116`. The plan says removal waits until no job can write files. `stop()` only knows about a job while it's inside `inContainer`, which leaves two gaps:
     - **Before:** `findings` first reads its files from R2 (`:73`), and `lab` first looks up the agent (`:54`). If `stop()` runs then, it returns at once, and the container starts afterwards (confirmed for `findings` and `lab`). A `lab` job would then measure for minutes and write files for a removed site, which nothing deletes.
