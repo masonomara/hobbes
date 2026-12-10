@@ -4,7 +4,7 @@ import { getAgentByName } from "agents";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { User } from "../src/auth";
 import { SiteAgent } from "../src/site-agent";
-import { addSite, blendedScore, removeSite, siteOrigin, sitesScreen } from "../src/sites";
+import { addSite, blendedScore, latestScore, removeSite, siteOrigin, sitesScreen } from "../src/sites";
 import { addMember, connect, get, mockMeasure, openSocket, seedSite, seedUser } from "./helpers";
 
 const post = (path: string, data: Record<string, string>) =>
@@ -94,6 +94,22 @@ describe("score", () => {
   });
 });
 
+describe("latestScore", () => {
+  const page = (perf: number) => ({ perf: { median: perf }, a11y: { median: 90 }, bp: { median: 80 }, seo: { median: 100 } });
+
+  it("averages the medians across devices and rounds down", () => {
+    expect(latestScore([{ "/ — mobile": page(40) }, { "/ — desktop": page(81) }])).toEqual({
+      performance: 60, accessibility: 90, bestPractices: 80, seo: 100,
+    });
+  });
+
+  it("throws when a page has no score for a category, or nothing was measured", () => {
+    const { bp: _, ...noBestPractices } = page(50);
+    expect(() => latestScore([{ "/ — mobile": page(50) }, { "/ — desktop": noBestPractices }])).toThrow("A page has no bp score");
+    expect(() => latestScore([{}, {}])).toThrow("A page has no perf score");
+  });
+});
+
 describe("adding sites", () => {
   it("makes one site and one Owner membership from two submits at once", async () => {
     const user = await newUser();
@@ -139,7 +155,7 @@ describe("scans", () => {
 
     // Let the scan finish, then clear its time, so it can't change the row between these checks.
     await vi.waitFor(async () => expect((await agent.currentRun())?.status).toBe("complete"));
-    await env.DB.prepare("UPDATE sites SET latest_run_at = NULL WHERE id = ?").bind(site.id).run();
+    await env.DB.prepare("UPDATE sites SET latest_run_at = NULL, latest_score_json = NULL WHERE id = ?").bind(site.id).run();
     expect(await screenText(user)).toContain("Scanning");
     await env.DB.prepare("UPDATE sites SET latest_run_at = ? WHERE id = ?").bind(new Date().toISOString(), site.id).run();
     expect(await screenText(user)).toContain("Scan failed");

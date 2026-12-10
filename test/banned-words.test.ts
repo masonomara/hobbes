@@ -11,6 +11,7 @@ import html from "../src/html.ts?raw";
 import index from "../src/index.ts?raw";
 import landing from "../src/landing.ts?raw";
 import signIn from "../src/sign-in.ts?raw";
+import measurer from "../src/measurer.ts?raw";
 import siteAgent from "../src/site-agent.ts?raw";
 import sites from "../src/sites.ts?raw";
 
@@ -65,7 +66,7 @@ describe("bannedWords", () => {
 
 // Add each new source of user-facing strings here.
 describe("text Hobbes shows today", () => {
-  it.each(Object.entries({ evaluation, systems, analysisWorkflow, auth, email, github, html, index, landing, signIn, siteAgent, sites }))("%s has no banned words", (_name, source) => {
+  it.each(Object.entries({ evaluation, systems, analysisWorkflow, auth, email, github, html, index, landing, measurer, signIn, siteAgent, sites }))("%s has no banned words", (_name, source) => {
     expect(source.length).toBeGreaterThan(0);
     expect(bannedWords(source)).toEqual([]);
   });

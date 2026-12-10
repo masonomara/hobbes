@@ -1,8 +1,11 @@
 import { introspectWorkflow, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getAgentByName } from "agents";
-import { describe, expect, it, vi } from "vitest";
-import { connect, get, mockMeasure, ownerOfNewSite, startRun } from "./helpers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Measurer } from "../src/measurer";
+import { connect, failMeasure, get, mockMeasure, ownerOfNewSite, startRun } from "./helpers";
+
+afterEach(() => vi.restoreAllMocks());
 
 const getSite = async (siteId: string, cookie: string) => {
   const res = await get(`/api/sites/${siteId}`, cookie);
@@ -24,6 +27,7 @@ describe("analysis workflow", () => {
   });
 
   it("ends the run failed with the reason, then allows a new run", async () => {
+    failMeasure({ error: "challenge", message: "https://example.com/: challenge page (HTTP 403)" });
     await using introspector = await introspectWorkflow(env.ANALYSIS_WORKFLOW);
     const { siteId, cookie } = await ownerOfNewSite();
 
@@ -35,7 +39,7 @@ describe("analysis workflow", () => {
     expect(site.run).toMatchObject({
       id: first.runId,
       status: "failed",
-      error: "Measurement is not available yet",
+      error: "This site blocked the scan.",
     });
 
     const second = await startRun(siteId, cookie);
@@ -49,8 +53,8 @@ describe("failure messages", () => {
     await using introspector = await introspectWorkflow(env.ANALYSIS_WORKFLOW);
     await introspector.modifyAll(async (m) => {
       // A plain Error is retried, so skip the backoff between attempts.
-      await m.disableRetryDelays([{ name: "measure" }]);
-      await m.mockStepError({ name: "measure" }, new Error("connect ECONNREFUSED db-7.internal:5432"));
+      await m.disableRetryDelays([{ name: "resolve" }]);
+      await m.mockStepError({ name: "resolve" }, new Error("connect ECONNREFUSED db-7.internal:5432"));
     });
     const { siteId, cookie } = await ownerOfNewSite();
 
@@ -66,6 +70,7 @@ describe("failure messages", () => {
 describe("failure logs", () => {
   const errorsFrom = async (opts: { failStepBreaks: boolean }) => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    failMeasure({ error: "failed", message: "m" });
     try {
       await using introspector = await introspectWorkflow(env.ANALYSIS_WORKFLOW);
       if (opts.failStepBreaks) {
@@ -89,12 +94,13 @@ describe("failure logs", () => {
   });
 
   it("doesn't log a failure thrown on purpose as an error", async () => {
-    expect(await errorsFrom({ failStepBreaks: false })).not.toContain("Measurement is not available yet");
+    expect(await errorsFrom({ failStepBreaks: false })).not.toContain("This site couldn't be scanned.");
   });
 });
 
 describe("live progress", () => {
   it("shows a member's open socket each status of a run, and keeps the run in the site's storage", async () => {
+    failMeasure({ error: "failed", message: "m" });
     const { siteId, cookie } = await ownerOfNewSite();
     const ws = (await connect(siteId, cookie)).webSocket!;
     const statuses: (string | null)[] = [];
@@ -119,5 +125,43 @@ describe("live progress", () => {
       ctx.storage.sql.exec("SELECT status, raw_prefix FROM analysis_runs WHERE id = ?", runId).one(),
     );
     expect(row).toEqual({ status: "failed", raw_prefix: `sites/${siteId}/runs/${runId}/raw/` });
+  });
+});
+
+describe("a whole scan", () => {
+  const ranges = { "/ — x": { perf: { median: 41 }, a11y: { median: 90 }, bp: { median: 80 }, seo: { median: 100 } } };
+
+  it("shows the score before the crawl ends, and saves it when the run completes", async () => {
+    vi.spyOn(Measurer.prototype, "resolve").mockResolvedValue({ url: "https://www.example.com/" });
+    const lab = vi.spyOn(Measurer.prototype, "lab").mockResolvedValue({ ranges });
+    let endCrawl = () => {};
+    vi.spyOn(Measurer.prototype, "site").mockReturnValue(new Promise((r) => (endCrawl = () => r(null))));
+    vi.spyOn(Measurer.prototype, "findings").mockResolvedValue(null);
+    const { siteId, cookie } = await ownerOfNewSite();
+    await startRun(siteId, cookie);
+
+    const score = { performance: 41, accessibility: 90, bestPractices: 80, seo: 100 };
+    const saved = () => env.DB.prepare("SELECT latest_score_json AS s FROM sites WHERE id = ?").bind(siteId).first<string>("s");
+    await vi.waitFor(async () => expect((await getSite(siteId, cookie)).run).toMatchObject({ status: "running", score }));
+    expect(await saved()).toBeNull();
+    expect(lab.mock.calls.map(([scan, device]) => [scan.url, device]).sort()).toEqual([
+      ["https://www.example.com/", "desktop"],
+      ["https://www.example.com/", "mobile"],
+    ]);
+
+    endCrawl();
+    await vi.waitFor(async () => expect((await getSite(siteId, cookie)).run!.status).toBe("complete"));
+    expect(JSON.parse((await saved())!)).toEqual(score);
+  });
+
+  it("stops the other containers when one job fails", async () => {
+    vi.spyOn(Measurer.prototype, "resolve").mockResolvedValue({ url: "https://example.com/" });
+    vi.spyOn(Measurer.prototype, "lab").mockResolvedValue({ error: "challenge", message: "m" });
+    vi.spyOn(Measurer.prototype, "site").mockReturnValue(new Promise(() => {}));
+    const stop = vi.spyOn(Measurer.prototype, "stop");
+    const { siteId, cookie } = await ownerOfNewSite();
+    await startRun(siteId, cookie);
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(5));
+    expect((await getSite(siteId, cookie)).run).toMatchObject({ status: "failed", error: "This site blocked the scan." });
   });
 });

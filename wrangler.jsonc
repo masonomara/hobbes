@@ -59,14 +59,32 @@
 			{
 				"name": "SITE_AGENT",
 				"class_name": "SiteAgent"
+			},
+			{
+				"name": "MEASURER",
+				"class_name": "Measurer"
 			}
 		]
 	},
+	"containers": [
+		{
+			"class_name": "Measurer",
+			"scheduling_policy": "durable_object",
+			"images": {
+				"measure": {
+					"dockerfile": "./measure/Dockerfile"
+				}
+			}
+		}
+	],
 	"workflows": [
 		{
 			"name": "analysis",
 			"binding": "ANALYSIS_WORKFLOW",
-			"class_name": "AnalysisWorkflow"
+			"class_name": "AnalysisWorkflow",
+			"concurrency": {
+				"limit": 20
+			}
 		}
 	],
 	"migrations": [
@@ -74,6 +92,12 @@
 			"tag": "v1",
 			"new_sqlite_classes": [
 				"SiteAgent"
+			]
+		},
+		{
+			"tag": "v2",
+			"new_sqlite_classes": [
+				"Measurer"
 			]
 		}
 	]

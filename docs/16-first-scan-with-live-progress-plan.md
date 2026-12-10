@@ -1423,19 +1423,19 @@ Container (Python):
 
 Worker:
 
-- [ ] **Measurer**: files split across chunks are joined. Files reach R2 and the ranges come back. The container is destroyed after success, a failure, or a lost stream, gets no environment variables, and never starts if it was stopped first.
-- [ ] **Workflow**: the score shows before the crawl ends and is saved when the run completes. Jobs use the address after redirects. One failed job stops the others. Members see the fixed message and never the container's own text.
-- [ ] **Score** *(new)*: medians are averaged across devices and rounded down. A missing category throws.
-- [ ] **Agent** *(new)*: early findings merge by key. Updates for an older run are ignored. A failed run keeps the last score.
+- [x] **Measurer**: files split across chunks are joined. Files reach R2 and the ranges come back. The container is destroyed after success, a failure, or a lost stream, gets no environment variables, and never starts if it was stopped first.
+- [x] **Workflow**: the score shows before the crawl ends and is saved when the run completes. Jobs use the address after redirects. One failed job stops the others. Members see the fixed message and never the container's own text.
+- [x] **Score** *(new)*: medians are averaged across devices and rounded down. A missing category throws.
+- [x] **Agent** *(new)*: early findings merge by key. Updates for an older run are ignored. A failed run keeps the last score.
 - [ ] **Queue** *(new)*: three waiting sites read 1, 2, and 3 in line. When the first starts, the others move up. A scan that has waited under 5 seconds says "Scanning". Removed sites don't count.
 - [ ] **Site screen** *(new)*: each state in The screen shows as listed. Another user goes to `/`.
 - [ ] **Scan again** *(new)*: a member starts a run. A non-member, or a signed-out visitor, starts nothing. The 21st scan in a day shows the limit message and starts nothing.
-- [ ] **Removal** *(new)*: the site's R2 files are gone, another site's files stay, and all five containers are told to stop.
-- [ ] **Banned words**: `src/measurer.ts` joins the list in `test/banned-words.test.ts`.
+- [x] **Removal** *(new)*: the site's R2 files are gone, another site's files stay, and all five containers are told to stop.
+- [x] **Banned words**: `src/measurer.ts` joins the list in `test/banned-words.test.ts`.
 
 ### Commands
 
-- [ ] `npm run typecheck && npm test`, with Docker not running
+- [x] `npm run typecheck && npm test`, with Docker not running
 - [x] `python3 -m unittest discover -s measure/tests`
 - [x] `bash measure/tests/smoke.sh` (needs Docker, about 8 minutes on a Mac)
 - [ ] `npm run db:migrate:local`, then `npm run dev` (now needs Docker), then a real scan in Chrome
@@ -1485,13 +1485,13 @@ These replace steps 7 and 8 of plan 14, which were waiting for this feature. I w
 - [x] Smoke test
 
 ### Phase 2: Run the scan
-- [ ] Tests without Docker
-- [ ] Live run state and queue time
-- [ ] Measurer and its settings
-- [ ] Measurer tests
-- [ ] Latest score
-- [ ] Workflow steps
-- [ ] Remove a site's files and containers
+- [x] Tests without Docker
+- [x] Live run state and queue time
+- [x] Measurer and its settings
+- [x] Measurer tests
+- [x] Latest score
+- [x] Workflow steps
+- [x] Remove a site's files and containers
 
 ### Phase 3: Screens
 - [ ] Live updates and styles

@@ -1,5 +1,6 @@
 import { getAgentByName } from "agents";
 import type { Role, User } from "./auth";
+import type { Ranges } from "./measurer";
 import { errorText, formField, type Html, html, page, redirect } from "./html";
 
 /** `sites.latest_score_json`: each category's latest score, 0 to 100. */
@@ -12,6 +13,21 @@ const WEIGHTS: LatestScore = { performance: 35, accessibility: 30, seo: 20, best
 export function blendedScore(score: LatestScore): number {
   const keys = Object.keys(WEIGHTS) as (keyof LatestScore)[];
   return Math.floor(keys.reduce((sum, key) => sum + WEIGHTS[key] * score[key], 0) / 100);
+}
+
+const METRICS: Record<keyof LatestScore, string> = { performance: "perf", accessibility: "a11y", bestPractices: "bp", seo: "seo" };
+
+/** Each category's median, averaged across pages and devices, and rounded down. */
+export function latestScore(ranges: Ranges[]): LatestScore {
+  const rows = ranges.flatMap((r) => Object.values(r));
+  const average = (metric: string) => {
+    const medians = rows.map((row) => row[metric]?.median ?? NaN);
+    const mean = medians.reduce((a, b) => a + b, 0) / medians.length;
+    // Lighthouse leaves a category out when one of its audits breaks. A score of the rest would mislead.
+    if (Number.isNaN(mean)) throw new Error(`A page has no ${metric} score`);
+    return Math.floor(mean);
+  };
+  return Object.fromEntries(Object.entries(METRICS).map(([key, metric]) => [key, average(metric)])) as LatestScore;
 }
 
 // Provisional: both will vary by plan once billing exists.

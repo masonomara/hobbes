@@ -8,6 +8,7 @@ import { addSite, removeSite, sitesScreen } from "./sites";
 import { SESSION_EXPIRES_HEADER, SESSION_ID_HEADER } from "./site-agent";
 
 export { AnalysisWorkflow } from "./analysis-workflow";
+export { DenyPrivate, Measurer } from "./measurer";
 export { SiteAgent } from "./site-agent";
 
 const sitePattern = new URLPattern({ pathname: "/api/sites/:siteId" });

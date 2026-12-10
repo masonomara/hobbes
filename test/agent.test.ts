@@ -3,8 +3,14 @@ import { env, exports } from "cloudflare:workers";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vitest";
 import { hashToken } from "../src/auth";
-import { MIGRATIONS, type SiteAgent } from "../src/site-agent";
+import { JOBS, Measurer, runPrefix } from "../src/measurer";
+import { MIGRATIONS, type Run, type SiteAgent } from "../src/site-agent";
 import { addMember, connect, get, mockMeasure, openSocket, ownerOfNewSite, seedSite, seedUser, startRun } from "./helpers";
+
+const liveRun = (id: string, startedAt = "t"): Run => ({
+  id, status: "running", startedAt, finishedAt: null, error: null,
+  landed: { mobile: 0, desktop: 0, site: 0 }, score: null, early: [],
+});
 
 describe("agent routing", () => {
   it("returns 404 for any other agent path", async () => {
@@ -171,7 +177,7 @@ describe("markRun", () => {
          VALUES ('old', 'manual', 'failed', 'p/', 't0', 't1', 'boom'),
                 ('live', 'manual', 'running', 'p/', 't2', NULL, NULL)`,
       );
-      agent.setState({ run: { id: "live", status: "running", startedAt: "t2", finishedAt: null, error: null } });
+      agent.setState({ run: liveRun("live", "t2") });
       await agent.markRun("old", "failed", "boom");
       return agent.state;
     });
@@ -189,7 +195,7 @@ describe("markRun when the D1 summary write fails", () => {
       ctx.storage.sql.exec(
         "INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at) VALUES ('r', 'manual', 'running', 'p/', 't')",
       );
-      agent.setState({ run: { id: "r", status: "running", startedAt: "t", finishedAt: null, error: null } });
+      agent.setState({ run: liveRun("r") });
       const prepare = vi.spyOn(env.DB, "prepare").mockImplementation(() => {
         throw new Error("D1 down");
       });
@@ -205,6 +211,68 @@ describe("markRun when the D1 summary write fails", () => {
     expect(result.completeError).toBe("D1 down");
     expect(result.statusAfterComplete).toBe("running");
     expect(result.final).toMatchObject({ status: "failed", error: "D1 down" });
+  });
+});
+
+describe("a run's progress", () => {
+  const score = { performance: 41, accessibility: 90, bestPractices: 80, seo: 100 };
+
+  async function runningSite() {
+    const { siteId } = await ownerOfNewSite();
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    await runInDurableObject(stub, (agent: SiteAgent, ctx) => {
+      ctx.storage.sql.exec(
+        "INSERT INTO analysis_runs (id, trigger, status, raw_prefix, started_at) VALUES ('r', 'manual', 'running', 'p/', 't')",
+      );
+      agent.setState({ run: liveRun("r") });
+    });
+    return { siteId, stub };
+  }
+
+  it("counts landed runs per job, and merges early findings by key", async () => {
+    const { stub } = await runningSite();
+    await stub.landed("r", "mobile", 2);
+    await stub.landed("r", "site", 1);
+    await stub.foundEarly("r", [{ key: "a", system: "Images" }, { key: "b", system: "CSS" }]);
+    await stub.foundEarly("r", [{ key: "a", system: "Images" }, { key: "c", system: "Images" }]);
+    const run = (await stub.currentRun())!;
+    expect(run.landed).toEqual({ mobile: 2, desktop: 0, site: 1 });
+    expect(run.early.map((f) => f.key)).toEqual(["a", "b", "c"]);
+  });
+
+  it("ignores updates for an older run", async () => {
+    const { stub } = await runningSite();
+    await stub.landed("old", "mobile", 5);
+    await stub.foundEarly("old", [{ key: "a", system: "Images" }]);
+    await stub.recordScore("old", score);
+    expect(await stub.currentRun()).toEqual(liveRun("r"));
+  });
+
+  it("keeps the site's last score when a run fails", async () => {
+    const { siteId, stub } = await runningSite();
+    await env.DB.prepare("UPDATE sites SET latest_score_json = 'last', scan_queued_at = 't' WHERE id = ?").bind(siteId).run();
+    await stub.recordScore("r", score);
+    await stub.markRun("r", "failed", "boom");
+    const site = await env.DB.prepare("SELECT latest_score_json AS score, scan_queued_at AS queued FROM sites WHERE id = ?")
+      .bind(siteId)
+      .first();
+    expect(site).toEqual({ score: "last", queued: null });
+  });
+});
+
+describe("removing a site", () => {
+  it("deletes its files and no other site's, and stops all five containers", async () => {
+    const stop = vi.spyOn(Measurer.prototype, "stop");
+    const { siteId } = await ownerOfNewSite();
+    const other = await seedSite();
+    for (const id of [siteId, other]) await env.FILES.put(`${runPrefix(id, "r")}raw/a.json`, "{}");
+    const stub = await getAgentByName(env.SITE_AGENT, siteId);
+    await runInDurableObject(stub, (agent: SiteAgent) => agent.setState({ run: liveRun("r") }));
+    await stub.remove();
+    expect((await env.FILES.list({ prefix: `sites/${siteId}/` })).objects).toEqual([]);
+    expect((await env.FILES.list({ prefix: `sites/${other}/` })).objects).toHaveLength(1);
+    expect(stop).toHaveBeenCalledTimes(JOBS.length);
+    stop.mockRestore();
   });
 });
 

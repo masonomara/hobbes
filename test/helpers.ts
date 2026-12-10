@@ -1,6 +1,7 @@
 import { introspectWorkflow } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { vi } from "vitest";
+import { type Failure, Measurer } from "../src/measurer";
 import { hashToken, newToken, type Role } from "../src/auth";
 
 const now = () => new Date().toISOString();
@@ -77,11 +78,22 @@ export const mockEmail = () => vi.spyOn(env.EMAIL, "send").mockResolvedValue({ m
 export const lastCode = (email: ReturnType<typeof mockEmail>) =>
   /^(\d{6}) is your Hobbes code/.exec(email.mock.calls.at(-1)![0].subject)![1]!;
 
-// For runs that aren't the subject of a test: they finish instead of failing at measure.
+const medians = (device: string) => ({
+  [`/ — ${device}`]: { perf: { median: 40 }, a11y: { median: 90 }, bp: { median: 80 }, seo: { median: 100 } },
+});
+
+// Stands in for every container, so a run finishes without Docker. The score step still runs.
 export async function mockMeasure() {
   const introspector = await introspectWorkflow(env.ANALYSIS_WORKFLOW);
   await introspector.modifyAll(async (m) => {
-    await m.mockStepResult({ name: "measure" }, {});
+    await m.mockStepResult({ name: "resolve" }, "https://example.com/");
+    await m.mockStepResult({ name: "measure mobile" }, medians("mobile"));
+    await m.mockStepResult({ name: "measure desktop" }, medians("desktop"));
+    await m.mockStepResult({ name: "measure site" }, {});
+    await m.mockStepResult({ name: "findings" }, {});
   });
   return introspector;
 }
+
+/** Every scan ends at its first job with this failure, without a container. */
+export const failMeasure = (failure: Failure) => vi.spyOn(Measurer.prototype, "resolve").mockResolvedValue(failure);
