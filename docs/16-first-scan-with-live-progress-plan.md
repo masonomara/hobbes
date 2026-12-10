@@ -1438,7 +1438,7 @@ Worker:
 - [x] `npm run typecheck && npm test`, with Docker not running
 - [x] `python3 -m unittest discover -s measure/tests`
 - [x] `bash measure/tests/smoke.sh` (needs Docker, about 8 minutes on a Mac)
-- [ ] `npm run db:migrate:local`, then `npm run dev` (now needs Docker), then a real scan in Chrome
+- [x] `npm run db:migrate:local`, then `npm run dev` (now needs Docker), then a real scan in Chrome *(2026-12-10: run with `--persist-to` on throwaway state, so the migration isn't applied to the usual local database yet)*
 
 ## Risks
 
@@ -1498,8 +1498,8 @@ These replace steps 7 and 8 of plan 14, which were waiting for this feature. I w
 - [x] Site screen
 
 ### Phase 4: Check and hand off
-- [ ] Browser check
-- [ ] Hand-off
+- [x] Browser check
+- [x] Hand-off
 
 ## Task cards
 
