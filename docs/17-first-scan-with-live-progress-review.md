@@ -48,7 +48,7 @@ Every task in the plan's checklist is ticked, and the code for each one is there
     - The box says the container is destroyed after a lost stream. That test checks only the error. The code does destroy it.
     - `resolve`, `site`, and `findings` are never run against the fake container. So nothing tests which files `findings` sends to the catalog (`src/measurer.ts:73-79`).
     - The "stopped first" test waits until the job is registered before it calls `stop()`, so it can't see item 2.
-    - [ ] Files: `test/measurer.test.ts`. Check: the lost-stream test expects `destroy` last, and a new test checks the file names `findings` sends.
+    - [x] Files: `test/measurer.test.ts`. Check: the lost-stream test expects `destroy` last, and a new test checks the file names `findings` sends.
 
 8. **Your usual local database doesn't have migration `0005` yet.** `docs/16-first-scan-with-live-progress-plan.md:1441` says so in a note, and `wrangler d1 migrations list hobbes --local` confirms it. Until it's applied, `npm run dev` can't start a scan or open a site's screen, because both use `scan_queued_at`.
     - [ ] Files: none. Check: run `npm run db:migrate:local`.

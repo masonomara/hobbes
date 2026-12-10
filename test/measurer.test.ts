@@ -11,6 +11,7 @@ const line = (event: object) => `${JSON.stringify(event)}\n`;
 // A container that answers /health and one job. Records what happened to it.
 function fakeContainer(reply: () => Response) {
   const log: string[] = [];
+  const sent: string[] = [];
   const container = {
     running: false,
     images: { measure: "img" },
@@ -26,20 +27,26 @@ function fakeContainer(reply: () => Response) {
       container.running = false;
       log.push("destroy");
     },
-    getTcpPort: () => ({ fetch: async (url: string) => (url.endsWith("/health") ? new Response() : reply()) }),
+    getTcpPort: () => ({
+      fetch: async (url: string, init?: { body: string }) => {
+        if (url.endsWith("/health")) return new Response();
+        sent.push(init!.body);
+        return reply();
+      },
+    }),
   };
-  return { container, log };
+  return { container, log, sent };
 }
 
 async function scanOf(reply: () => Response, use: (m: Measurer, scan: Scan) => Promise<unknown>) {
   const { siteId } = await ownerOfNewSite();
   const scan = { siteId, runId: crypto.randomUUID(), url: "https://example.com/" };
-  const { container, log } = fakeContainer(reply);
+  const { container, log, sent } = fakeContainer(reply);
   const result = await runInDurableObject(measurer(env, scan.runId, "mobile"), async (m: Measurer, ctx) => {
     Object.defineProperty(ctx, "container", { value: container, configurable: true });
     return use(m, scan).catch((e: Error) => e.message);
   });
-  return { scan, result, log };
+  return { scan, result, log, sent };
 }
 
 describe("events", () => {
@@ -80,8 +87,9 @@ describe("a lab job", () => {
   });
 
   it("throws when the stream ends early, so the step is retried", async () => {
-    const { result } = await scanOf(() => new Response(line({ file: "a.seo.json", text: "{}" })), (m, s) => m.lab(s, "mobile"));
+    const { result, log } = await scanOf(() => new Response(line({ file: "a.seo.json", text: "{}" })), (m, s) => m.lab(s, "mobile"));
     expect(result).toBe("The container stopped during /lab");
+    expect(log.at(-1)).toBe("destroy");
   });
 
   it("never starts a container when stopped first", async () => {
@@ -109,7 +117,44 @@ describe("a lab job", () => {
   });
 });
 
+describe("a resolve job", () => {
+  it("returns where the site's address leads, and destroys the container", async () => {
+    const { result, log, sent } = await scanOf(() => Response.json({ url: "https://www.example.com/" }), (m, s) => m.resolve(s.url));
+    expect(result).toEqual({ url: "https://www.example.com/" });
+    expect(sent.map((body) => JSON.parse(body))).toEqual([{ pages: [{ url: "https://example.com/" }] }]);
+    expect(log.at(-1)).toBe("destroy");
+  });
+});
+
+describe("a site job", () => {
+  it("samples the products, and tells the agent once the crawl is stored", async () => {
+    const landed = vi.spyOn(SiteAgent.prototype, "landed");
+    const body = line({ file: "crawl.json", text: "{}" }) + line({ done: { versions: {} } });
+    const { scan, result, sent } = await scanOf(() => new Response(body), (m, s) => m.site(s));
+    expect(result).toBeNull();
+    expect(JSON.parse(sent[0]!)).toEqual({ pages: [{ url: scan.url }], sample_path: "/products/" });
+    expect(await env.FILES.head(`${runPrefix(scan.siteId, scan.runId)}raw/crawl.json`)).not.toBeNull();
+    expect(landed.mock.calls).toEqual([[scan.runId, "site", 1]]);
+    landed.mockRestore();
+  });
+});
+
 describe("a findings job", () => {
+  it("sends the catalog the median runs, axe, SEO, and the crawl, and nothing else", async () => {
+    const record = vi.spyOn(SiteAgent.prototype, "recordFindings").mockResolvedValue();
+    const wanted = ["crawl.json", "site.seo.json", "x-desktop.psi.json", "x-mobile.axe.json", "x-mobile.psi.json", "x.seo.json"];
+    const unwanted = ["crawl-report.html", "ranges-mobile.json", "x-mobile-r0.psi.json"];
+    const catalog = { systems: [], findings: [], markdown: "" };
+    const { scan, result, sent } = await scanOf(() => Response.json(catalog), async (m, s) => {
+      for (const name of [...wanted, ...unwanted]) await env.FILES.put(`${runPrefix(s.siteId, s.runId)}raw/${name}`, name);
+      return m.findings(s);
+    });
+    expect(result).toBeNull();
+    expect((JSON.parse(sent[0]!) as { files: object }).files).toEqual(Object.fromEntries(wanted.map((name) => [name, name])));
+    expect(record.mock.calls).toEqual([[scan.runId, catalog]]);
+    record.mockRestore();
+  });
+
   it("is still running for stop() until the agent has recorded the catalog", async () => {
     let recorded = false;
     const record = vi.spyOn(SiteAgent.prototype, "recordFindings").mockImplementation(async () => {
